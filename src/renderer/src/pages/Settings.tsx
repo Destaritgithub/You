@@ -1,0 +1,244 @@
+import { useEffect, useState } from 'react'
+import type { Setting } from '@shared/types'
+import Button from '../components/ui/Button'
+import { TextInput, Select } from '../components/ui/Form'
+import { useToast } from '../context/Toast'
+import { useConfirm } from '../context/Confirm'
+import { useTheme } from '../context/Theme'
+import { useI18n } from '../i18n'
+import type { Lang } from '../i18n/translations'
+
+function Section({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5">
+      <h3 className="mb-4 text-sm font-semibold text-slate-700">{title}</h3>
+      <div className="space-y-4">{children}</div>
+    </section>
+  )
+}
+
+export default function Settings(): JSX.Element {
+  const toast = useToast()
+  const confirm = useConfirm()
+  const { theme, setTheme } = useTheme()
+  const { t, lang, setLang } = useI18n()
+
+  const [map, setMap] = useState<Record<string, string>>({})
+  const [version, setVersion] = useState('')
+  const [oldPw, setOldPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+
+  const load = async (): Promise<void> => {
+    try {
+      const [settings, info] = await Promise.all([window.api.getSettings(), window.api.getAppInfo()])
+      setMap(Object.fromEntries(settings.map((s: Setting) => [s.key, s.value])))
+      setVersion(info.version)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const save = async (key: string, value: string): Promise<void> => {
+    try {
+      await window.api.updateSetting(key, value)
+      setMap((m) => ({ ...m, [key]: value }))
+      toast.success('Saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const changePassword = async (): Promise<void> => {
+    if (newPw.length < 4) {
+      toast.error('New password must be at least 4 characters')
+      return
+    }
+    try {
+      await window.api.changePassword(oldPw, newPw)
+      toast.success('Password changed')
+      setOldPw('')
+      setNewPw('')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const backup = async (): Promise<void> => {
+    try {
+      const p = await window.api.backupDatabase()
+      if (p) toast.success('Backup saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const restore = async (): Promise<void> => {
+    const ok = await confirm({
+      title: t('settings.restore'),
+      message: 'Restoring replaces ALL current data with the backup. Continue?',
+      confirmLabel: t('settings.restore'),
+      danger: true
+    })
+    if (!ok) return
+    try {
+      const done = await window.api.restoreDatabase()
+      if (done) toast.success('Database restored')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const clearWatch = async (): Promise<void> => {
+    const ok = await confirm({
+      title: t('settings.clearWatch'),
+      message: 'This deletes all watch history (sessions, progress, events) but keeps students, groups and videos. Continue?',
+      confirmLabel: t('settings.clearWatch'),
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await window.api.clearWatchData()
+      toast.success('Watch records cleared')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const clearAll = async (): Promise<void> => {
+    const ok = await confirm({
+      title: t('settings.clearAll'),
+      message: 'This deletes EVERYTHING except settings — students, groups, videos, assignments and all watch history. This cannot be undone. Continue?',
+      confirmLabel: t('settings.clearAll'),
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await window.api.clearAllData()
+      toast.success('All data cleared')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-slate-800">{t('settings.title')}</h1>
+      </header>
+
+      <Section title={t('settings.playback')}>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">{t('settings.defaultVolume')}</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            defaultValue={map.default_volume ?? '100'}
+            key={`vol-${map.default_volume}`}
+            onBlur={(e) => save('default_volume', e.target.value)}
+            className="w-24 rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">{t('settings.heartbeat')}</span>
+          <input
+            type="number"
+            min={1}
+            max={120}
+            defaultValue={map.heartbeat_interval_seconds ?? '10'}
+            key={`hb-${map.heartbeat_interval_seconds}`}
+            onBlur={(e) => save('heartbeat_interval_seconds', e.target.value)}
+            className="w-24 rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">{t('settings.completionThreshold')}</span>
+          <input
+            type="number"
+            min={1}
+            max={100}
+            defaultValue={map.completion_threshold_percent ?? '90'}
+            key={`ct-${map.completion_threshold_percent}`}
+            onBlur={(e) => save('completion_threshold_percent', e.target.value)}
+            className="w-24 rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={map.resume_from_last_position === '1'}
+            onChange={(e) => save('resume_from_last_position', e.target.checked ? '1' : '0')}
+          />
+          {t('settings.resume')}
+        </label>
+      </Section>
+
+      <Section title={t('settings.appearance')}>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">{t('settings.theme')}</span>
+          <div className="w-40">
+            <Select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark')}>
+              <option value="light">{t('settings.light')}</option>
+              <option value="dark">{t('settings.dark')}</option>
+            </Select>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">{t('settings.language')}</span>
+          <div className="w-40">
+            <Select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+              <option value="en">English</option>
+              <option value="am">አማርኛ</option>
+            </Select>
+          </div>
+        </div>
+      </Section>
+
+      <Section title={t('settings.security')}>
+        <TextInput
+          label={t('auth.currentPassword')}
+          type="password"
+          value={oldPw}
+          onChange={(e) => setOldPw(e.target.value)}
+        />
+        <TextInput
+          label={t('auth.newPassword')}
+          type="password"
+          value={newPw}
+          onChange={(e) => setNewPw(e.target.value)}
+        />
+        <Button onClick={changePassword} disabled={!oldPw || newPw.length < 4}>
+          {t('settings.changePassword')}
+        </Button>
+      </Section>
+
+      <Section title={t('settings.data')}>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={backup}>
+            {t('settings.backup')}
+          </Button>
+          <Button variant="secondary" onClick={restore}>
+            {t('settings.restore')}
+          </Button>
+        </div>
+        <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+          <Button variant="danger" onClick={clearWatch}>
+            {t('settings.clearWatch')}
+          </Button>
+          <Button variant="danger" onClick={clearAll}>
+            {t('settings.clearAll')}
+          </Button>
+        </div>
+      </Section>
+
+      <Section title={t('settings.about')}>
+        <div className="text-sm text-slate-600">
+          {t('settings.version')} {version}
+        </div>
+      </Section>
+    </div>
+  )
+}

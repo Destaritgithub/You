@@ -1,0 +1,11 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+.vite/
+# Local SQLite database files that may be copied next to the project during testing
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

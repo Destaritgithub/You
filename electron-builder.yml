@@ -1,0 +1,36 @@
+appId: com.classvideocontrol.app
+productName: Class Video Control
+directories:
+  buildResources: build
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintrc.cjs,.prettierrc,.editorconfig,.gitignore}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{tailwind.config.js,postcss.config.js}'
+  - '!{README.md,PHASES.md}'
+# Copy the player page + assets into the packaged app's resources folder.
+# At runtime the main process reads them from process.resourcesPath/player.
+extraResources:
+  - from: resources/player
+    to: player
+asarUnpack:
+  # sql.js ships a WebAssembly binary we load at runtime; keep it unpacked so
+  # it can be read straight from disk.
+  - '**/*.wasm'
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Class Video Control

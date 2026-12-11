@@ -1,0 +1,446 @@
+/* eslint-disable no-console */
+// A runtime functional self-test for the Phase 2 service layer. Invoked only
+// when the app is launched with CVC_SMOKE=2 (against a throwaway database via
+// CVC_DB_PATH). It is never part of normal use.
+
+import { ipcMain } from 'electron'
+import * as groups from './services/groups'
+import * as students from './services/students'
+import * as videos from './services/videos'
+import * as assignments from './services/assignments'
+import { getDatabase } from './db'
+import { playerManager } from './player/playerManager'
+import { ingestStatus, finalizeStudent } from './player/tracking'
+import * as reports from './services/reports'
+import * as auth from './services/auth'
+import { clearWatchData, clearAllData } from './services/data'
+import { updateSetting, getSetting } from './services/settings'
+import { CH } from '../shared/channels'
+import type { PlayerStateName } from '../shared/types'
+
+function check(label: string, condition: unknown): void {
+  if (!condition) throw new Error(`SELF-TEST FAILED: ${label}`)
+  console.log(`  ✓ ${label}`)
+}
+
+export async function runSelfTest(): Promise<boolean> {
+  try {
+    console.log('[selftest] Phase 2 service layer')
+
+    // Groups
+    const g1 = groups.createGroup({ name: 'Grade 10 A', description: 'Morning' })
+    const g2 = groups.createGroup({ name: 'Grade 10 B' })
+    check('created two groups', groups.listGroups().length === 2)
+    let dupGroup = false
+    try {
+      groups.createGroup({ name: 'grade 10 a' }) // case-insensitive unique
+    } catch {
+      dupGroup = true
+    }
+    check('rejects duplicate group name', dupGroup)
+
+    // Students
+    const s1 = students.createStudent({ full_name: 'Abebe Kebede', email: 'abebe@example.com', group_id: g1.id })
+    students.createStudent({ full_name: 'Sara Tesfaye', email: 'sara@example.com', group_id: g2.id })
+    students.createStudent({ full_name: 'No Group', email: 'nogroup@example.com' })
+    check('created three students', students.listStudents().length === 3)
+
+    let dupEmail = false
+    try {
+      students.createStudent({ full_name: 'Dup', email: 'ABEBE@example.com' })
+    } catch {
+      dupEmail = true
+    }
+    check('rejects duplicate email (case-insensitive)', dupEmail)
+
+    check('search filter works', students.listStudents({ search: 'sara' }).length === 1)
+    check('group filter works', students.listStudents({ groupId: g1.id }).length === 1)
+    check('no-group filter works', students.listStudents({ groupId: 'none' }).length === 1)
+
+    students.setStudentActive(s1.id, false)
+    check('deactivate works', students.listStudents({ activeOnly: true }).length === 2)
+    students.setStudentActive(s1.id, true)
+
+    students.assignStudentsToGroup([s1.id], g2.id)
+    check('reassign group works', students.listStudents({ groupId: g2.id }).length === 2)
+
+    // Videos (addVideo tolerates offline; metadata may be a fallback title)
+    const v = await videos.addVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    check('added video with correct id', v.youtube_id === 'dQw4w9WgXcQ')
+    const vAgain = await videos.addVideo('https://youtu.be/dQw4w9WgXcQ')
+    check('dedupes video by id', vAgain.id === v.id && videos.listVideos().length === 1)
+
+    let badUrl = false
+    try {
+      await videos.resolveYouTube('https://vimeo.com/123')
+    } catch {
+      badUrl = true
+    }
+    check('rejects non-YouTube url', badUrl)
+
+    // Assignments: assign to everyone active (3 active now)
+    const res = assignments.assignVideo(v.id, { kind: 'all' })
+    check('assigned to all active students', res.affected === 3)
+    check('video shows assigned_count', videos.listVideos()[0].assigned_count === 3)
+
+    const db = getDatabase()
+    const activeAssignments = db
+      .prepare('SELECT COUNT(*) AS c FROM assignments WHERE is_active = 1')
+      .get<{ c: number }>()
+    check('one active assignment per student', activeAssignments?.c === 3)
+
+    const events = db
+      .prepare("SELECT COUNT(*) AS c FROM events_log WHERE type = 'assigned'")
+      .get<{ c: number }>()
+    check('logged assigned events', events?.c === 3)
+
+    // Reassign same students to a group target -> still one active each
+    assignments.assignVideo(v.id, { kind: 'group', groupId: g2.id })
+    const stillOne = db
+      .prepare(
+        'SELECT MAX(cnt) AS m FROM (SELECT COUNT(*) AS cnt FROM assignments WHERE is_active = 1 GROUP BY student_id)'
+      )
+      .get<{ m: number }>()
+    check('no student has two active assignments after reassign', stillOne?.m === 1)
+
+    console.log('[selftest] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[selftest] FAILED ❌')
+    return false
+  }
+}
+
+/**
+ * Phase 4 tracking self-test. Feeds synthetic status updates straight into the
+ * tracker (no real player needed) and checks the stored watch_progress,
+ * watch_sessions and events_log. Deterministic.
+ */
+export function runTrackingSelfTest(): boolean {
+  try {
+    console.log('[tracking] Phase 4 watch-time tracking')
+    const db = getDatabase()
+
+    const a = students.createStudent({ full_name: 'Watcher A', email: 'wa@example.com' })
+    const b = students.createStudent({ full_name: 'Watcher B', email: 'wb@example.com' })
+    const YT = 'trackTEST01'
+    const vid = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id) VALUES ('T','https://youtu.be/trackTEST01','trackTEST01')"
+        )
+        .run().lastInsertRowid
+    )
+
+    const feed = (studentId: number, state: PlayerStateName, position: number): void =>
+      ingestStatus({
+        studentId,
+        state,
+        position,
+        duration: 100,
+        volume: 100,
+        muted: false,
+        videoId: YT,
+        error: null,
+        updatedAt: Date.now()
+      })
+
+    // A: contiguous 0..95 -> ~95% -> completed.
+    feed(a.id, 'playing', 0)
+    for (let t = 1; t <= 95; t++) feed(a.id, 'playing', t)
+    feed(a.id, 'paused', 95)
+    finalizeStudent(a.id)
+
+    // B: watch 0..10, SEEK to 50, watch 50..60, pause -> 20% coverage, seek logged.
+    feed(b.id, 'playing', 0)
+    for (let t = 1; t <= 10; t++) feed(b.id, 'playing', t)
+    feed(b.id, 'playing', 50) // big jump = seek, not counted
+    for (let t = 51; t <= 60; t++) feed(b.id, 'playing', t)
+    feed(b.id, 'paused', 60)
+    finalizeStudent(b.id)
+
+    const pa = db
+      .prepare('SELECT * FROM watch_progress WHERE student_id = ? AND video_id = ?')
+      .get<{ percent_watched: number; total_seconds_played: number; completed: number; last_position: number }>(
+        a.id,
+        vid
+      )!
+    check('A reached ~95%', Math.abs(pa.percent_watched - 95) < 2)
+    check('A total played ~95s', Math.abs(pa.total_seconds_played - 95) < 2)
+    check('A marked completed (>=90%)', pa.completed === 1)
+    check('A last position 95', Math.round(pa.last_position) === 95)
+
+    const pb = db
+      .prepare('SELECT * FROM watch_progress WHERE student_id = ? AND video_id = ?')
+      .get<{ percent_watched: number; total_seconds_played: number; completed: number }>(b.id, vid)!
+    check('B coverage ~20% (seek not counted)', Math.abs(pb.percent_watched - 20) < 2)
+    check('B total played ~20s', Math.abs(pb.total_seconds_played - 20) < 2)
+    check('B not completed', pb.completed === 0)
+
+    const seekCount = db
+      .prepare("SELECT COUNT(*) AS c FROM events_log WHERE student_id = ? AND type = 'seek'")
+      .get<{ c: number }>(b.id)
+    check('B seek event logged', (seekCount?.c ?? 0) >= 1)
+
+    const sessA = db
+      .prepare('SELECT ended_at, seconds_played FROM watch_sessions WHERE student_id = ?')
+      .get<{ ended_at: string | null; seconds_played: number }>(a.id)!
+    check('A session finalised (ended_at set)', sessA.ended_at !== null)
+    check('A session seconds ~95', Math.abs(sessA.seconds_played - 95) < 2)
+
+    console.log('[tracking] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[tracking] FAILED ❌')
+    return false
+  }
+}
+
+/** Phase 5 reports/dashboard self-test. Seeds progress, then checks aggregates. */
+export function runReportsSelfTest(): boolean {
+  try {
+    console.log('[reports] Phase 5 dashboard & reports')
+    const db = getDatabase()
+
+    const g = groups.createGroup({ name: 'Report Group' })
+    const a = students.createStudent({ full_name: 'Rep A', email: 'ra@example.com', group_id: g.id })
+    const b = students.createStudent({ full_name: 'Rep B', email: 'rb@example.com' })
+    const YT = 'repTESTvid1'
+    const vid = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id) VALUES ('Rep Video','https://youtu.be/repTESTvid1','repTESTvid1')"
+        )
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(vid, { kind: 'all' })
+
+    const feed = (studentId: number, state: PlayerStateName, position: number): void =>
+      ingestStatus({
+        studentId, state, position, duration: 100, volume: 100, muted: false,
+        videoId: YT, error: null, updatedAt: Date.now()
+      })
+
+    feed(a.id, 'playing', 0)
+    for (let t = 1; t <= 95; t++) feed(a.id, 'playing', t) // A completes
+    feed(a.id, 'paused', 95)
+    finalizeStudent(a.id)
+
+    feed(b.id, 'playing', 0)
+    for (let t = 1; t <= 40; t++) feed(b.id, 'playing', t) // B 40%
+    feed(b.id, 'paused', 40)
+    finalizeStudent(b.id)
+
+    const dash = reports.getDashboard()
+    check('dashboard totalStudents = 2', dash.totalStudents === 2)
+    check('dashboard progressCount = 2', dash.progressCount === 2)
+    check('dashboard completedCount = 1', dash.completedCount === 1)
+    check('dashboard completionRate = 50%', Math.round(dash.completionRate) === 50)
+    check('dashboard watched today > 0', dash.secondsToday > 0)
+    check('most-watched lists the video', dash.mostWatched.some((m) => m.videoId === vid))
+    check('watch time per student has 2', dash.watchTimePerStudent.length === 2)
+    const grp = dash.completionPerGroup.find((x) => x.groupId === g.id)
+    check('group completion 100% (A completed)', !!grp && Math.round(grp.rate) === 100)
+
+    const all = reports.getReport()
+    check('report has 2 rows', all.length === 2)
+    check('report A completed', all.some((r) => r.studentId === a.id && r.completed === 1))
+    check('report B not completed', all.some((r) => r.studentId === b.id && r.completed === 0))
+
+    check('video filter returns 2', reports.getReport({ videoId: vid }).length === 2)
+    check('group filter returns 1 (A)', reports.getReport({ groupId: g.id }).length === 1)
+
+    const detail = reports.getStudentDetail(a.id)
+    check('A detail has progress', detail.progress.length === 1 && detail.progress[0].completed === 1)
+    check('A detail has a session', detail.sessions.length >= 1)
+    check('A detail has events', detail.events.length > 0)
+
+    console.log('[reports] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[reports] FAILED ❌')
+    return false
+  }
+}
+
+/** Phase 6 self-test: auth, settings validation, and clear-data operations. */
+export function runExtrasSelfTest(): boolean {
+  try {
+    console.log('[extras] Phase 6 auth / settings / data')
+    const db = getDatabase()
+
+    // --- auth (scrypt) ---
+    const h = auth.hashPassword('secret1')
+    check('hash verifies correct password', auth.verifyPassword('secret1', h))
+    check('hash rejects wrong password', !auth.verifyPassword('nope', h))
+
+    check('fresh install needs setup', auth.getAuthState().needsSetup === true)
+    auth.setupPassword('teacher1')
+    check('after setup, no longer needs setup', auth.getAuthState().needsSetup === false)
+    auth.login('teacher1') // should not throw
+    let badLogin = false
+    try {
+      auth.login('wrong')
+    } catch {
+      badLogin = true
+    }
+    check('login rejects wrong password', badLogin)
+    auth.changePassword('teacher1', 'teacher2')
+    let oldFails = false
+    try {
+      auth.login('teacher1')
+    } catch {
+      oldFails = true
+    }
+    check('old password fails after change', oldFails)
+    auth.login('teacher2')
+
+    // --- settings validation ---
+    updateSetting('default_volume', '55')
+    check('valid setting stored', getSetting('default_volume') === '55')
+    let badVol = false
+    try {
+      updateSetting('default_volume', '999')
+    } catch {
+      badVol = true
+    }
+    check('out-of-range setting rejected', badVol)
+    let badKey = false
+    try {
+      updateSetting('admin_password_hash', 'hack')
+    } catch {
+      badKey = true
+    }
+    check('non-whitelisted setting rejected', badKey)
+    let badTheme = false
+    try {
+      updateSetting('theme', 'blue')
+    } catch {
+      badTheme = true
+    }
+    check('invalid enum setting rejected', badTheme)
+
+    // --- clear data ---
+    const g = groups.createGroup({ name: 'Extras Group' })
+    const s = students.createStudent({ full_name: 'Ext One', email: 'ext@example.com', group_id: g.id })
+    const YT = 'extrasVid01'
+    const vid = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id) VALUES ('X','https://youtu.be/extrasVid01','extrasVid01')"
+        )
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(vid, { kind: 'all' })
+    ingestStatus({ studentId: s.id, state: 'playing', position: 0, duration: 100, volume: 100, muted: false, videoId: YT, error: null, updatedAt: Date.now() })
+    for (let t = 1; t <= 5; t++)
+      ingestStatus({ studentId: s.id, state: 'playing', position: t, duration: 100, volume: 100, muted: false, videoId: YT, error: null, updatedAt: Date.now() })
+    finalizeStudent(s.id)
+
+    check('seeded watch_progress exists', db.prepare('SELECT COUNT(*) c FROM watch_progress').get<{ c: number }>()!.c > 0)
+
+    clearWatchData()
+    const afterWatch = {
+      prog: db.prepare('SELECT COUNT(*) c FROM watch_progress').get<{ c: number }>()!.c,
+      sess: db.prepare('SELECT COUNT(*) c FROM watch_sessions').get<{ c: number }>()!.c,
+      ev: db.prepare('SELECT COUNT(*) c FROM events_log').get<{ c: number }>()!.c,
+      students: db.prepare('SELECT COUNT(*) c FROM students').get<{ c: number }>()!.c,
+      videos: db.prepare('SELECT COUNT(*) c FROM videos').get<{ c: number }>()!.c
+    }
+    check('clearWatch empties watch_progress', afterWatch.prog === 0)
+    check('clearWatch empties watch_sessions', afterWatch.sess === 0)
+    check('clearWatch empties events_log', afterWatch.ev === 0)
+    check('clearWatch keeps students', afterWatch.students === 1)
+    check('clearWatch keeps videos', afterWatch.videos === 1)
+
+    clearAllData()
+    check('clearAll empties students', db.prepare('SELECT COUNT(*) c FROM students').get<{ c: number }>()!.c === 0)
+    check('clearAll empties videos', db.prepare('SELECT COUNT(*) c FROM videos').get<{ c: number }>()!.c === 0)
+    check('clearAll empties groups', db.prepare('SELECT COUNT(*) c FROM groups').get<{ c: number }>()!.c === 0)
+    check('clearAll keeps the admin password', (getSetting('admin_password_hash') ?? '') !== '')
+
+    console.log('[extras] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[extras] FAILED ❌')
+    return false
+  }
+}
+
+function waitFor(cond: () => boolean, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    const iv = setInterval(() => {
+      if (cond() || Date.now() - t0 > timeoutMs) {
+        clearInterval(iv)
+        resolve(cond())
+      }
+    }, 200)
+  })
+}
+
+/**
+ * Phase 3 integration smoke: opens the real player window with two isolated
+ * student views and verifies that status flows all the way back through the
+ * IPC bridge (page -> preload -> main). Deterministic: the "loading" status is
+ * posted as soon as getInit resolves, so it does not depend on YouTube/network.
+ */
+export async function runPlayerSmoke(): Promise<boolean> {
+  try {
+    console.log('[player-smoke] seeding + opening player window')
+
+    // Seed two active students and an assigned video (insert the video row
+    // directly to avoid a network call to oEmbed).
+    const s1 = students.createStudent({ full_name: 'Player One', email: 'p1@example.com' })
+    students.createStudent({ full_name: 'Player Two', email: 'p2@example.com' })
+    const db = getDatabase()
+    const vid = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id, thumbnail_url) VALUES ('Test','https://youtu.be/dQw4w9WgXcQ','dQw4w9WgXcQ','https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')"
+        )
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(vid, { kind: 'all' })
+
+    // Count status messages per sender (full round-trip proof).
+    const senders = new Set<number>()
+    ipcMain.on(CH.PLAYER_STATUS, (event) => senders.add(event.sender.id))
+
+    playerManager.openWindow()
+
+    const gotBoth = await waitFor(() => senders.size >= 2, 12000)
+    check('both student views reported status over the bridge', gotBoth)
+
+    const state = playerManager.getState()
+    check('window reports open', state.open === true)
+    check('two student views created', state.students.length === 2)
+    check(
+      'views carry the assigned video id',
+      state.students.every((s) => s.videoId === 'dQw4w9WgXcQ')
+    )
+
+    // Exercise view-mode + routing without throwing.
+    playerManager.setViewMode('grid')
+    check('switched to grid mode', playerManager.getState().viewMode === 'grid')
+    playerManager.setActiveStudent(s1.id)
+    playerManager.setAudioFocus(s1.id)
+    check('audio focus set', playerManager.getState().audioFocusStudentId === s1.id)
+    playerManager.command(s1.id, { type: 'play' }) // must not throw
+
+    playerManager.closeWindow()
+    await waitFor(() => playerManager.getState().open === false, 3000)
+    check('window closed cleanly', playerManager.getState().open === false)
+
+    console.log('[player-smoke] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[player-smoke] FAILED ❌')
+    return false
+  }
+}

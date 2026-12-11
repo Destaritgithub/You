@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' https:;"
+    />
+    <title>Student Player</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0;
+        font-family: 'Segoe UI', system-ui, 'Noto Sans Ethiopic', sans-serif; overflow: hidden; }
+      #wrap { display: flex; flex-direction: column; height: 100%; }
+      #header { display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+        background: #1e293b; border-bottom: 1px solid #334155; font-size: 12px; flex: none; }
+      #name { font-weight: 600; color: #f1f5f9; }
+      #email { color: #94a3b8; }
+      #spacer { flex: 1; }
+      #badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+        background: #334155; color: #cbd5e1; white-space: nowrap; }
+      #time { color: #94a3b8; font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+      #stage { position: relative; flex: 1; min-height: 0; background: #000; }
+      #ytplayer { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #overlay { position: absolute; inset: 0; display: none; flex-direction: column;
+        align-items: center; justify-content: center; gap: 10px; text-align: center;
+        padding: 24px; background: #0f172a; }
+      #overlay.show { display: flex; }
+      #overlay .emoji { font-size: 40px; }
+      #overlay .msg { font-size: 13px; color: #cbd5e1; max-width: 420px; }
+      #reload { margin-top: 6px; padding: 6px 14px; border: 0; border-radius: 8px;
+        background: #3375ff; color: #fff; font-size: 13px; cursor: pointer; }
+      .state-playing { background: #065f46 !important; color: #a7f3d0 !important; }
+      .state-paused  { background: #92400e !important; color: #fde68a !important; }
+      .state-error   { background: #7f1d1d !important; color: #fecaca !important; }
+      .state-ended   { background: #1e3a8a !important; color: #bfdbfe !important; }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="header">
+        <span id="name">Student</span>
+        <span id="email"></span>
+        <span id="spacer"></span>
+        <span id="time">0:00 / 0:00</span>
+        <span id="badge">Loading…</span>
+      </div>
+      <div id="stage">
+        <div id="ytplayer"></div>
+        <div id="overlay">
+          <div class="emoji" id="overlay-emoji">🎬</div>
+          <div class="msg" id="overlay-msg">Waiting for the admin to assign a video…</div>
+          <button id="reload">Reload</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // ---- tiny inline copy of the YouTube error messages (page is static) ----
+      function ytErrorMessage(code) {
+        switch (code) {
+          case 2: return 'Invalid video id — check the YouTube link.'
+          case 5: return 'This video could not be played in the HTML5 player.'
+          case 100: return 'This video was removed or is private.'
+          case 101:
+          case 150: return 'This video does not allow embedding — choose another video.'
+          default: return 'Playback error (code ' + code + ').'
+        }
+      }
+
+      var init = null
+      var player = null
+      var apiReady = false
+      var currentState = 'loading'
+      var currentError = null
+
+      var el = {
+        name: document.getElementById('name'),
+        email: document.getElementById('email'),
+        badge: document.getElementById('badge'),
+        time: document.getElementById('time'),
+        overlay: document.getElementById('overlay'),
+        overlayEmoji: document.getElementById('overlay-emoji'),
+        overlayMsg: document.getElementById('overlay-msg'),
+        reload: document.getElementById('reload')
+      }
+
+      function fmt(s) {
+        s = Math.max(0, Math.floor(s || 0))
+        var m = Math.floor(s / 60), sec = s % 60
+        return m + ':' + (sec < 10 ? '0' : '') + sec
+      }
+
+      var BADGE_LABEL = {
+        loading: 'Loading…', 'no-video': 'No video', cued: 'Ready', ready: 'Ready',
+        unstarted: 'Ready', playing: 'Playing', paused: 'Paused', buffering: 'Buffering…',
+        ended: 'Ended', error: 'Error'
+      }
+
+      function readPos() {
+        try {
+          if (player && player.getCurrentTime) {
+            return { position: player.getCurrentTime() || 0, duration: player.getDuration() || 0 }
+          }
+        } catch (e) {}
+        return { position: 0, duration: 0 }
+      }
+      function readVol() {
+        try {
+          if (player && player.getVolume) {
+            return { volume: player.getVolume(), muted: !!player.isMuted() }
+          }
+        } catch (e) {}
+        return { volume: init ? init.volume : 100, muted: init ? init.muted : false }
+      }
+
+      function post() {
+        var p = readPos(), v = readVol()
+        // update local header
+        el.badge.textContent = BADGE_LABEL[currentState] || currentState
+        el.badge.className = ''
+        el.badge.id = 'badge'
+        if (['playing','paused','error','ended'].indexOf(currentState) >= 0) {
+          el.badge.classList.add('state-' + currentState)
+        }
+        el.time.textContent = fmt(p.position) + ' / ' + fmt(p.duration)
+        // send up to main
+        if (window.cvc) {
+          window.cvc.postStatus({
+            state: currentState, position: p.position, duration: p.duration,
+            volume: v.volume, muted: v.muted,
+            videoId: init ? init.videoId : null, error: currentError
+          })
+        }
+      }
+
+      function setState(s) { currentState = s; if (s !== 'error') currentError = null; post() }
+
+      function showOverlay(emoji, msg, showReload) {
+        el.overlayEmoji.textContent = emoji
+        el.overlayMsg.textContent = msg
+        el.reload.style.display = showReload ? '' : 'none'
+        el.overlay.classList.add('show')
+      }
+      function hideOverlay() { el.overlay.classList.remove('show') }
+
+      el.reload.onclick = function () { location.reload() }
+
+      function createPlayer(videoId) {
+        hideOverlay()
+        player = new YT.Player('ytplayer', {
+          width: '100%', height: '100%', videoId: videoId,
+          playerVars: { autoplay: 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1, fs: 1 },
+          events: {
+            onReady: function () {
+              try {
+                player.setVolume(init.volume)
+                if (init.muted) player.mute(); else player.unMute()
+                // Resume from the last position if the admin enabled it.
+                if (init.resumeSeconds && init.resumeSeconds > 0) {
+                  player.seekTo(init.resumeSeconds, true)
+                }
+              } catch (e) {}
+              setState('cued')
+            },
+            onStateChange: function (e) {
+              var map = { '-1': 'unstarted', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'cued' }
+              setState(map[String(e.data)] || 'ready')
+            },
+            onError: function (e) {
+              currentError = { code: e.data, message: ytErrorMessage(e.data) }
+              currentState = 'error'
+              showOverlay('⚠️', currentError.message, true)
+              post()
+            }
+          }
+        })
+      }
+
+      // ---- command handling from the admin ----
+      function handleCommand(cmd) {
+        try {
+          if (cmd.type === 'reload') { location.reload(); return }
+          if (cmd.type === 'loadVideo') {
+            currentError = null
+            if (init) init.videoId = cmd.videoId
+            if (!player) { createPlayer(cmd.videoId); if (cmd.autoplay) setTimeout(function(){ try{player.playVideo()}catch(e){} }, 300); return }
+            if (cmd.autoplay) player.loadVideoById(cmd.videoId)
+            else player.cueVideoById(cmd.videoId)
+            return
+          }
+          if (!player) return
+          switch (cmd.type) {
+            case 'play': player.playVideo(); break
+            case 'pause': player.pauseVideo(); break
+            case 'restart': player.seekTo(0, true); player.playVideo(); break
+            case 'seek': player.seekTo(cmd.seconds, true); break
+            case 'setVolume': player.setVolume(cmd.volume); if (cmd.volume > 0) player.unMute(); break
+            case 'mute': player.mute(); break
+            case 'unmute': player.unMute(); break
+          }
+          setTimeout(post, 150)
+        } catch (e) {}
+      }
+
+      // ---- boot ----
+      function boot() {
+        if (!window.cvc) { showOverlay('🔌', 'Player bridge unavailable.', false); return }
+        window.cvc.onCommand(handleCommand)
+        window.cvc.getInit().then(function (data) {
+          init = data
+          el.name.textContent = data.studentName || 'Student'
+          el.email.textContent = data.email || ''
+          setState('loading') // deterministic first status — proves the bridge
+          if (!data.videoId) {
+            setState('no-video')
+            showOverlay('🎬', 'Waiting for the admin to assign a video…', false)
+          } else if (apiReady) {
+            createPlayer(data.videoId)
+          }
+          // else: onYouTubeIframeAPIReady will create it once the API loads
+        })
+      }
+
+      // The IFrame API calls this once loaded.
+      window.onYouTubeIframeAPIReady = function () {
+        apiReady = true
+        if (init && init.videoId && !player) createPlayer(init.videoId)
+      }
+
+      // Position ticker: push live position while playing/buffering.
+      setInterval(function () {
+        if (player && (currentState === 'playing' || currentState === 'buffering')) post()
+      }, 1000)
+
+      boot()
+    </script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+  </body>
+</html>

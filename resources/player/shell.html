@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';"
+    />
+    <title>Class Video Control — Players</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #0b1120; color: #e2e8f0;
+        font-family: 'Segoe UI', system-ui, 'Noto Sans Ethiopic', sans-serif; overflow: hidden; }
+      #chrome { position: fixed; top: 0; left: 0; right: 0; background: #0b1120;
+        border-bottom: 1px solid #1e293b; z-index: 10; }
+      #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; height: 44px; }
+      #toolbar .title { font-size: 13px; font-weight: 600; color: #f1f5f9; }
+      #toolbar .spacer { flex: 1; }
+      .btn { padding: 5px 12px; border: 1px solid #334155; background: #1e293b; color: #cbd5e1;
+        border-radius: 7px; font-size: 12px; cursor: pointer; }
+      .btn:hover { background: #334155; }
+      .btn.active { background: #1b55f5; border-color: #1b55f5; color: #fff; }
+      .btn.danger:hover { background: #7f1d1d; border-color: #7f1d1d; color: #fff; }
+      #tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+      .tab { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px;
+        background: #0f172a; border: 1px solid #1e293b; color: #cbd5e1; font-size: 12px; cursor: pointer; }
+      .tab.active { background: #1e293b; border-color: #3375ff; color: #fff; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex: none; }
+      .dot.playing { background: #10b981; } .dot.paused { background: #f59e0b; }
+      .dot.error { background: #ef4444; } .dot.buffering { background: #38bdf8; }
+      .dot.ended { background: #6366f1; }
+      #hint { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center;
+        color: #475569; font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <div id="chrome">
+      <div id="toolbar">
+        <span class="title">🎓 Class Players</span>
+        <span id="count" style="color:#64748b;font-size:12px"></span>
+        <span class="spacer"></span>
+        <button class="btn" id="mode-tabs">Tabs</button>
+        <button class="btn" id="mode-grid">Grid</button>
+        <button class="btn" id="fs">Fullscreen</button>
+        <button class="btn danger" id="close">Close</button>
+      </div>
+      <div id="tabs"></div>
+    </div>
+    <div id="hint">The video views are managed by the app and shown below this bar.</div>
+
+    <script>
+      var state = { viewMode: 'tabs', activeStudentId: null, students: [] }
+
+      var chrome = document.getElementById('chrome')
+      var tabsEl = document.getElementById('tabs')
+      var countEl = document.getElementById('count')
+      var btnTabs = document.getElementById('mode-tabs')
+      var btnGrid = document.getElementById('mode-grid')
+
+      function reportHeight() {
+        if (window.shell) window.shell.reportChromeHeight(chrome.offsetHeight)
+      }
+
+      function render() {
+        countEl.textContent = state.students.length + ' student(s)'
+        btnTabs.classList.toggle('active', state.viewMode === 'tabs')
+        btnGrid.classList.toggle('active', state.viewMode === 'grid')
+        // The tab strip only matters in tabs mode.
+        tabsEl.style.display = state.viewMode === 'tabs' ? 'flex' : 'none'
+        tabsEl.innerHTML = ''
+        if (state.viewMode === 'tabs') {
+          state.students.forEach(function (s) {
+            var tab = document.createElement('div')
+            tab.className = 'tab' + (s.studentId === state.activeStudentId ? ' active' : '')
+            var dot = document.createElement('span')
+            dot.className = 'dot ' + s.state
+            var label = document.createElement('span')
+            label.textContent = s.name
+            tab.appendChild(dot); tab.appendChild(label)
+            tab.onclick = function () { if (window.shell) window.shell.setActive(s.studentId) }
+            tabsEl.appendChild(tab)
+          })
+        }
+        // Chrome height changes between modes; report after layout settles.
+        requestAnimationFrame(reportHeight)
+      }
+
+      btnTabs.onclick = function () { if (window.shell) window.shell.setViewMode('tabs') }
+      btnGrid.onclick = function () { if (window.shell) window.shell.setViewMode('grid') }
+      document.getElementById('fs').onclick = function () { if (window.shell) window.shell.toggleFullscreen() }
+      document.getElementById('close').onclick = function () { if (window.shell) window.shell.close() }
+
+      if (window.shell) {
+        window.shell.onState(function (s) { state = s; render() })
+      }
+      // Keep main informed if the OS/font changes our chrome height.
+      if (window.ResizeObserver) new ResizeObserver(reportHeight).observe(chrome)
+      window.addEventListener('resize', reportHeight)
+
+      render()
+      reportHeight()
+    </script>
+  </body>
+</html>

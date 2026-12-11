@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family:
+    'Segoe UI', system-ui, -apple-system, 'Noto Sans Ethiopic', sans-serif;
+}
+
+/*
+ * Dark theme. Rather than sprinkle `dark:` on every element, we remap the
+ * handful of neutral Tailwind utilities the app uses when <html> has `.dark`.
+ * Accent colours (brand/emerald/red/amber badges) are intentionally untouched.
+ */
+.dark body {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+.dark .bg-white { background-color: #1e293b; }
+.dark .bg-slate-100 { background-color: #0b1120; }
+.dark .bg-slate-50 { background-color: #0f172a; }
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover { background-color: #334155; }
+
+.dark .text-slate-900 { color: #f1f5f9; }
+.dark .text-slate-800 { color: #e2e8f0; }
+.dark .text-slate-700 { color: #cbd5e1; }
+.dark .text-slate-600 { color: #94a3b8; }
+.dark .text-slate-500 { color: #94a3b8; }
+.dark .text-slate-400 { color: #64748b; }
+
+.dark .border-slate-100 { border-color: #1e293b; }
+.dark .border-slate-200 { border-color: #334155; }
+.dark .border-slate-300 { border-color: #475569; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b; }
+
+/* Form controls default to white backgrounds in the browser. */
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+.dark input::placeholder,
+.dark textarea::placeholder { color: #64748b; }
