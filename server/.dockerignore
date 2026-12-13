@@ -1,0 +1,9 @@
+node_modules
+dist
+public
+client/node_modules
+client/dist
+.env
+*.log
+Dockerfile
+.dockerignore

@@ -1,0 +1,31 @@
+# Render Blueprint. In Render: New + → Blueprint → point at this repo (root
+# dir = server). Render provides HTTPS automatically. Set the secret env vars
+# (JWT_SECRET, ADMIN_TOKEN, …) in the dashboard — they are marked sync:false.
+services:
+  - type: web
+    name: class-video-control-server
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: CLASS_CODE
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false

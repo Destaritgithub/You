@@ -1,0 +1,110 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --card: #1e293b;
+  --border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --brand: #3375ff;
+  --ok: #10b981;
+  --danger: #ef4444;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, -apple-system, 'Noto Sans Ethiopic', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.screen {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px max(16px, env(safe-area-inset-left)) 24px max(16px, env(safe-area-inset-right));
+}
+.card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 26px 22px;
+  text-align: center;
+}
+.logo { font-size: 44px; }
+h1 { font-size: 20px; margin: 10px 0 4px; }
+p.sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+label { display: block; text-align: left; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+input[type='text'], input[type='email'] {
+  width: 100%;
+  padding: 13px 14px;
+  font-size: 16px; /* 16px avoids iOS zoom-on-focus */
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #0f172a;
+  color: var(--text);
+  outline: none;
+}
+input:focus { border-color: var(--brand); }
+button.primary {
+  width: 100%;
+  margin-top: 18px;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  cursor: pointer;
+}
+button.primary:disabled { opacity: 0.5; }
+button.link {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 16px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.error { color: #fecaca; background: #7f1d1d55; border: 1px solid #7f1d1d; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 14px; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 18px 0; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.gbtn { display: flex; justify-content: center; margin-top: 8px; min-height: 44px; }
+.badge { display: inline-block; background: #065f46; color: #a7f3d0; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
+.meta { color: var(--muted); font-size: 14px; margin: 8px 0; }
+.note { color: var(--muted); font-size: 12px; margin-top: 18px; line-height: 1.5; }
+.dev { margin-top: 10px; }
+
+/* --- ClassRoom (R3) --- */
+.room { min-height: 100%; display: flex; flex-direction: column; }
+.roombar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-top)); background: var(--card);
+  border-bottom: 1px solid var(--border); font-size: 14px;
+}
+.cdot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; }
+.cdot.ok { background: var(--ok); }
+.roombar .who { font-weight: 600; }
+.vbadge { color: #a7f3d0; }
+.roombar .rstate { margin-left: auto; color: var(--muted); }
+.link.small { margin: 0; font-size: 12px; }
+.stage {
+  position: relative; flex: 1; background: #000;
+  aspect-ratio: 16 / 9; width: 100%; min-height: 0;
+}
+.stage .yt { position: absolute; inset: 0; width: 100%; height: 100%; }
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; text-align: center;
+  padding: 24px; background: rgba(15, 23, 42, 0.92); color: var(--text);
+}
+.overlay.join { cursor: pointer; }
+.overlay .logo { font-size: 48px; }
+.overlay .primary { width: auto; padding: 14px 28px; }
+.room-error { margin: 12px 14px; }
+.note.foot { text-align: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); margin: 0; }
