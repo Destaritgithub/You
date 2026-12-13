@@ -248,6 +248,7 @@ export interface ReportRow {
   completed: number
   last_active: string | null
   assignment_active: number
+  source: 'local' | 'remote'
 }
 
 export interface DashboardData {
@@ -303,6 +304,41 @@ export type ExportFormat = 'xlsx' | 'csv'
 export interface AuthState {
   needsSetup: boolean
 }
+
+// ---------------------------------------------------------------------------
+// R4 contract: remote students (desktop <-> relay server).
+// ---------------------------------------------------------------------------
+
+export type RemoteDeviceType = 'phone' | 'tablet' | 'desktop' | 'unknown'
+
+export interface RemoteStudentView {
+  email: string
+  name: string
+  groupId: number | null
+  groupName: string | null
+  videoId: string | null // assigned YouTube id
+  verified: boolean
+  online: boolean
+  deviceType: RemoteDeviceType
+  state: string
+  position: number
+  duration: number
+  visible: boolean
+  lastSeen: number | null
+}
+
+export interface RemoteConnectionState {
+  enabled: boolean
+  connected: boolean
+  serverUrl: string
+  error: string | null
+  students: RemoteStudentView[]
+}
+
+export type RemoteCommandTarget =
+  | { kind: 'all' }
+  | { kind: 'group'; groupId: number }
+  | { kind: 'student'; email: string }
 
 /** A command the admin sends to one or more student views. */
 export type PlayerCommand =
@@ -412,4 +448,13 @@ export interface ExposedApi {
   clearAllData: () => Promise<void>
   backupDatabase: () => Promise<string | null>
   restoreDatabase: () => Promise<boolean>
+
+  // --- remote students (R4) ---
+  remoteGetState: () => Promise<RemoteConnectionState>
+  remoteConnect: () => Promise<RemoteConnectionState>
+  remoteDisconnect: () => Promise<void>
+  remoteSyncRoster: () => Promise<{ count: number }>
+  remoteCommand: (target: RemoteCommandTarget, command: PlayerCommand) => Promise<void>
+  remoteChangeVideo: (email: string, videoDbId: number) => Promise<void>
+  onRemoteState: (cb: (state: RemoteConnectionState) => void) => () => void
 }

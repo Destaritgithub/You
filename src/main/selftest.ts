@@ -371,6 +371,69 @@ export function runExtrasSelfTest(): boolean {
   }
 }
 
+/** R4: remote watch-time uses the same ranges logic and is tagged 'remote'. */
+export function runRemoteTrackingSelfTest(): boolean {
+  try {
+    console.log('[remote-tracking] R4 remote watch-time source')
+    const db = getDatabase()
+    const r = students.createStudent({ full_name: 'Remote Kid', email: 'rk@example.com' })
+    const l = students.createStudent({ full_name: 'Local Kid', email: 'lk@example.com' })
+    const YT = 'remoteVid01'
+    const vid = Number(
+      db
+        .prepare("INSERT INTO videos (title, youtube_url, youtube_id) VALUES ('RV','https://youtu.be/remoteVid01','remoteVid01')")
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(vid, { kind: 'all' })
+
+    const feed = (sid: number, state: PlayerStateName, position: number, source: 'local' | 'remote'): void =>
+      ingestStatus(
+        { studentId: sid, state, position, duration: 100, volume: 100, muted: false, videoId: YT, error: null, updatedAt: Date.now() },
+        source
+      )
+
+    // Remote student watches 0..20 from a phone.
+    feed(r.id, 'playing', 0, 'remote')
+    for (let t = 1; t <= 20; t++) feed(r.id, 'playing', t, 'remote')
+    feed(r.id, 'paused', 20, 'remote')
+    finalizeStudent(r.id)
+
+    // Local student watches 0..10 in a PC tab.
+    feed(l.id, 'playing', 0, 'local')
+    for (let t = 1; t <= 10; t++) feed(l.id, 'playing', t, 'local')
+    feed(l.id, 'paused', 10, 'local')
+    finalizeStudent(l.id)
+
+    const pr = db
+      .prepare('SELECT percent_watched, total_seconds_played, last_source FROM watch_progress WHERE student_id = ?')
+      .get<{ percent_watched: number; total_seconds_played: number; last_source: string }>(r.id)!
+    check('remote: ~20% via same ranges logic', Math.abs(pr.percent_watched - 20) < 2)
+    check('remote: total ~20s', Math.abs(pr.total_seconds_played - 20) < 2)
+    check('remote: last_source = remote', pr.last_source === 'remote')
+
+    const sr = db
+      .prepare("SELECT source, seconds_played FROM watch_sessions WHERE student_id = ?")
+      .get<{ source: string; seconds_played: number }>(r.id)!
+    check('remote: session tagged remote', sr.source === 'remote')
+
+    const pl = db
+      .prepare('SELECT last_source FROM watch_progress WHERE student_id = ?')
+      .get<{ last_source: string }>(l.id)!
+    check('local: last_source = local', pl.last_source === 'local')
+    const sl = db
+      .prepare('SELECT source FROM watch_sessions WHERE student_id = ?')
+      .get<{ source: string }>(l.id)!
+    check('local: session tagged local', sl.source === 'local')
+
+    console.log('[remote-tracking] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[remote-tracking] FAILED ❌')
+    return false
+  }
+}
+
 function waitFor(cond: () => boolean, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const t0 = Date.now()

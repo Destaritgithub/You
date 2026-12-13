@@ -134,7 +134,7 @@ export function getReport(filter: ReportFilter = {}): ReportRow[] {
       `SELECT s.id studentId, s.full_name student_name, s.email, g.name group_name,
               v.id videoId, v.title video_title, v.youtube_id,
               wp.total_seconds_played, wp.percent_watched, wp.completed,
-              wp.updated_at last_active,
+              wp.updated_at last_active, wp.last_source source,
               COALESCE((SELECT 1 FROM assignments a
                          WHERE a.student_id = s.id AND a.video_id = v.id AND a.is_active = 1), 0) assignment_active
          FROM watch_progress wp
@@ -164,7 +164,7 @@ export function getReport(filter: ReportFilter = {}): ReportRow[] {
         `SELECT s.id studentId, s.full_name student_name, s.email, g.name group_name,
                 v.id videoId, v.title video_title, v.youtube_id,
                 0 total_seconds_played, 0 percent_watched, 0 completed,
-                NULL last_active, 1 assignment_active
+                NULL last_active, 'local' source, 1 assignment_active
            FROM assignments a
            JOIN students s ON s.id = a.student_id
            JOIN videos v ON v.id = a.video_id
@@ -257,6 +257,7 @@ export async function exportReport(
     'Time played (s)': Math.round(r.total_seconds_played),
     'Percent watched': Math.round(r.percent_watched * 10) / 10,
     Completed: r.completed ? 'Yes' : 'No',
+    'Watched on': r.source === 'remote' ? 'Remote (phone)' : 'Local (PC tab)',
     'Currently assigned': r.assignment_active ? 'Yes' : 'No',
     'Last active': r.last_active ?? ''
   }))

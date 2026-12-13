@@ -121,6 +121,16 @@ const migrations: Migration[] = [
       // add a case-insensitive unique index.
       db.exec('CREATE UNIQUE INDEX idx_groups_name_nocase ON groups(name COLLATE NOCASE)')
     }
+  },
+  {
+    version: 3,
+    name: 'watch-source',
+    up: (db) => {
+      // Record whether watch time came from a local PC tab or a remote device
+      // (phone/web). 'local' keeps existing rows behaving as before.
+      db.exec("ALTER TABLE watch_sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
+      db.exec("ALTER TABLE watch_progress ADD COLUMN last_source TEXT NOT NULL DEFAULT 'local'")
+    }
   }
 ]
 

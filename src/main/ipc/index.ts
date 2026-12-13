@@ -12,6 +12,7 @@ import * as auth from '../services/auth'
 import * as data from '../services/data'
 import { updateSetting } from '../services/settings'
 import { playerManager } from '../player/playerManager'
+import { remoteManager } from '../remote/remoteManager'
 import type {
   AppInfo,
   PlayerServerInfo,
@@ -24,7 +25,8 @@ import type {
   PlayerCommand,
   ViewMode,
   ReportFilter,
-  ExportFormat
+  ExportFormat,
+  RemoteCommandTarget
 } from '../../shared/types'
 
 type Handler = (...args: unknown[]) => unknown | Promise<unknown>
@@ -99,6 +101,14 @@ function validateCommand(raw: unknown): PlayerCommand {
 function validateViewMode(raw: unknown): ViewMode {
   assert(raw === 'tabs' || raw === 'grid', 'Invalid view mode')
   return raw
+}
+
+function validateRemoteTarget(raw: unknown): RemoteCommandTarget {
+  assert(isPlainObject(raw), 'Invalid target')
+  if (raw.kind === 'all') return { kind: 'all' }
+  if (raw.kind === 'group') return { kind: 'group', groupId: reqId(raw.groupId, 'groupId') }
+  if (raw.kind === 'student') return { kind: 'student', email: reqString(raw.email, 'email', 254) }
+  throw new Error('Invalid remote target')
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -235,4 +245,18 @@ export function registerIpcHandlers(): void {
   handle('data:clearAll', () => data.clearAllData())
   handle('data:backup', () => data.backupDatabase(BrowserWindow.getFocusedWindow()))
   handle('data:restore', () => data.restoreDatabase(BrowserWindow.getFocusedWindow()))
+
+  // --- remote students (R4) ---
+  handle('remote:getState', () => remoteManager.getState())
+  handle('remote:connect', () => remoteManager.connect())
+  handle('remote:disconnect', () => {
+    remoteManager.disconnect()
+  })
+  handle('remote:syncRoster', () => remoteManager.syncRoster())
+  handle('remote:command', (target, command) => {
+    remoteManager.command(validateRemoteTarget(target), validateCommand(command))
+  })
+  handle('remote:changeVideo', (email, videoId) =>
+    remoteManager.changeVideo(reqString(email, 'email', 254), reqId(videoId, 'videoId'))
+  )
 }

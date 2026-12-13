@@ -19,6 +19,7 @@ type SortKey =
   | 'total_seconds_played'
   | 'percent_watched'
   | 'completed'
+  | 'source'
   | 'last_active'
 
 export default function Reports(): JSX.Element {
@@ -189,6 +190,7 @@ export default function Reports(): JSX.Element {
                 <Th k="total_seconds_played" label="Time" right />
                 <Th k="percent_watched" label="%" right />
                 <Th k="completed" label="Done" right />
+                <Th k="source" label="Watched on" />
                 <Th k="last_active" label="Last active" right />
               </tr>
             </thead>
@@ -215,6 +217,18 @@ export default function Reports(): JSX.Element {
                     ) : (
                       <span className="text-slate-300">—</span>
                     )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <span
+                      className={[
+                        'rounded-full px-2 py-0.5 text-xs font-medium',
+                        r.source === 'remote'
+                          ? 'bg-violet-100 text-violet-700'
+                          : 'bg-slate-100 text-slate-500'
+                      ].join(' ')}
+                    >
+                      {r.source === 'remote' ? 'Remote (phone)' : 'Local (PC tab)'}
+                    </span>
                   </td>
                   <td className="px-4 py-2.5 text-right text-xs text-slate-400">
                     {fmtDateTime(r.last_active)}

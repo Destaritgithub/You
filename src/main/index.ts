@@ -7,6 +7,8 @@ import { startPlayerServer, stopPlayerServer } from './server/playerServer'
 import { registerIpcHandlers } from './ipc'
 import { playerManager } from './player/playerManager'
 import { finalizeAll as finalizeTracking } from './player/tracking'
+import { remoteManager } from './remote/remoteManager'
+import { getBoolSetting, getSetting } from './services/settings'
 import { initLogging, logger } from './logger'
 
 // IMPORTANT: this must run before app is ready so videos can start playing
@@ -73,7 +75,15 @@ app.whenReady().then(async () => {
   registerIpcHandlers()
 
   createAdminWindow()
-  if (adminWindow) playerManager.setAdminWindow(adminWindow)
+  if (adminWindow) {
+    playerManager.setAdminWindow(adminWindow)
+    remoteManager.setAdminWindow(adminWindow)
+  }
+
+  // Auto-connect to the relay server if the admin enabled Remote Students.
+  if (getBoolSetting('remote_enabled', false) && getSetting('remote_server_url')) {
+    remoteManager.connect().catch((e) => logger.warn(`[remote] auto-connect failed: ${e.message}`))
+  }
 
   // Smoke-test hooks (no effect in normal use):
   //  CVC_SMOKE=1 -> boot fully, log readiness, quit.
@@ -102,6 +112,10 @@ app.whenReady().then(async () => {
     const { runExtrasSelfTest } = await import('./selftest')
     const ok = runExtrasSelfTest()
     setTimeout(() => app.exit(ok ? 0 : 1), 300)
+  } else if (process.env.CVC_SMOKE === '7') {
+    const { runRemoteTrackingSelfTest } = await import('./selftest')
+    const ok = runRemoteTrackingSelfTest()
+    setTimeout(() => app.exit(ok ? 0 : 1), 300)
   }
 
   app.on('activate', () => {
@@ -115,6 +129,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  remoteManager.disconnect()
   finalizeTracking() // persist any open watch sessions before shutdown
   stopPlayerServer()
   closeDatabase()

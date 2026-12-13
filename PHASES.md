@@ -11,6 +11,95 @@ This app is built in phases. Each phase is tested before the next begins.
 | 5     | Dashboard & reports           | ✅ Complete    |
 | 6     | Extras & polish               | 🟡 Core done   |
 
+### Remote Students mode (`/server`) — separate sub-project
+
+| Phase | Title | Status |
+| --- | --- | --- |
+| R1 | Server foundation | ✅ Complete |
+| R2 | Student join + Google sign-in | ✅ Complete |
+| R3 | Remote playback & control | ✅ Complete |
+| R4 | Desktop integration + remote reports | ✅ Complete |
+| R5 | Hardening + deployment polish | ✅ Complete |
+
+**R1 (done)** — standalone Node + TS + Socket.IO + Express server in
+[`server/`](server/): JWT auth (student + admin), `helmet`, env-restricted CORS,
+rate limiting (api / admin-login / verify-request), an in-memory roster store
+(admin is source of truth; keeps verified/online across roster refreshes),
+admin REST (`login`, `roster`, `assignment`, `state`), `/health`, a
+connection-test page, authenticated Socket.IO handshake (rostered students only;
+admins get live `state`), Dockerfile + `render.yaml` + beginner deploy doc, and
+12 passing unit/integration tests. HTTPS is provided by Render/Railway.
+
+**R2 (done)** — mobile-first **React student web app** ([`server/client/`](server/client/))
+served by the backend. Flow: enter class code → **Sign in with Google** (Google
+Identity Services) → server verifies the Google ID token
+([studentAuth.ts](server/src/studentAuth.ts)), confirms the email is on the
+admin roster, marks the student **verified**, and issues a student JWT. Only
+rostered emails may join; **no passwords**. A **dev-login** bypass (non-prod
+only) allows testing the whole flow without a Google client ID. Routes:
+`/api/student/google`, `/api/student/dev-login`, `/api/student/me`. 15 passing
+tests (incl. wrong-code / not-on-roster / junk-credential paths). The chosen
+verification method is **Google only** (email OTP was not implemented, per
+request).
+
+**R3 (done)** — remote playback & live control.
+- **Student player** ([ClassRoom.tsx](server/client/src/ClassRoom.tsx)): a
+  **"Join class"** tap unlocks audio (gesture-unlock trick), then a YouTube
+  IFrame player is driven entirely by the teacher. **Screen Wake Lock** while
+  playing + visible; **page hidden/visible** is detected and reported; a
+  **heartbeat every 10s** while playing & visible (plus immediate reports on
+  every state change) sends state + position. Device type (phone/tablet/desktop)
+  is detected and sent at handshake. YouTube embed/playback errors are shown
+  clearly; tapping the video retries the audio unlock.
+- **Socket relay** ([socket.ts](server/src/socket.ts)): students emit
+  `student:status`; admins emit `admin:command` with a `{target, command}` where
+  target is `all` / `group` / `student` and command is
+  play/pause/restart/seek/setVolume/mute/unmute/loadVideo. The server routes to
+  the right student room(s), updates the roster store, re-broadcasts `state` to
+  all admin consoles, and sends `assigned` so late-joining players load the
+  right video. A `loadVideo` also updates the stored assignment.
+- **Tested**: an integration test drives the full relay — admin→student command
+  delivery, student→admin status reflected in `state` (incl. device type), and
+  `loadVideo` reaching the student as both `command` and `assigned` (16 tests
+  total). On-device playback / Wake Lock are verified manually (can't be checked
+  headlessly). The admin console UI that sends these commands is the desktop app
+  (wired in **R4**); R3 was verified with a test admin socket.
+
+**R4 (done)** — desktop admin integration + remote reports.
+- **Connection** ([remoteManager.ts](src/main/remote/remoteManager.ts)): the
+  desktop connects to the relay server as **admin** (admin token → JWT over
+  HTTPS), configured in **Settings → Remote students** (enable, server URL,
+  admin token, Connect/Disconnect, Sync roster, live status). Auto-connects on
+  launch when enabled.
+- **Roster sync**: pushes active students (name, email, group, assigned YouTube
+  id) up, so only the admin's emails can join and each gets the right video.
+- **Live Control → Remote students** ([RemotePanel.tsx](src/renderer/src/pages/live/RemotePanel.tsx)):
+  a card per remote student with online/offline, device type, screen-hidden
+  indicator, live state + progress, a **✓ Verified badge**, per-student
+  Play/Pause/Restart/Mute/Change-video, and Play/Pause/Restart/Mute/Unmute all.
+  Commands go desktop → server → student(s).
+- **Remote watch-time in reports**: each heartbeat feeds the **same
+  watched-ranges tracker** tagged `source='remote'` (migration v3 adds source
+  columns); Reports show a **"Watched on" column — Remote (phone) vs Local (PC
+  tab)** and the Excel/CSV export includes it.
+- **Tested**: desktop `CVC_SMOKE=7` (6 checks) — remote heartbeats produce the
+  same %/seconds via shared ranges logic and are tagged `remote`, local stays
+  `local`. 47 desktop + 16 server tests green; no regressions.
+
+**R5 (done)** — hardening + deployment polish.
+- **CSP + headers**: a scoped Content-Security-Policy (self + YouTube IFrame +
+  Google Identity Services + Socket.IO) via `helmet`, replacing the open policy;
+  verified the header is emitted and the page still serves.
+- **Socket.IO limits**: 100 KB max payload, 20s ping timeout / 25s interval.
+- **Production guard**: the server **refuses to start** with weak/default
+  `JWT_SECRET`/`ADMIN_TOKEN` and warns on empty `CORS_ORIGINS` (verified).
+- **Deploy docs**: a complete beginner walkthrough (generate secrets → deploy on
+  Render → Google OAuth origins → connect the desktop → students join), a
+  production checklist, and a security summary in
+  [server/README.md](server/README.md).
+
+Remote Students feature (R1–R5) is **complete**.
+
 ## Phase 1 — Foundation (done)
 
 - electron-vite + TypeScript scaffold with `npm run dev` and `npm run build:win`

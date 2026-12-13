@@ -57,7 +57,16 @@ const SETTING_RULES: Record<string, (v: unknown) => string> = {
   completion_threshold_percent: (v) => clampInt(v, 1, 100),
   resume_from_last_position: (v) => oneOf(String(v), ['0', '1']),
   theme: (v) => oneOf(v, ['light', 'dark']),
-  language: (v) => oneOf(v, ['en', 'am'])
+  language: (v) => oneOf(v, ['en', 'am']),
+  // Remote Students (R4)
+  remote_enabled: (v) => oneOf(String(v), ['0', '1']),
+  remote_server_url: (v) => {
+    const s = String(v ?? '').trim()
+    if (s === '') return ''
+    if (!/^https?:\/\/.+/i.test(s)) throw new ValidationError('Server URL must start with http:// or https://')
+    return s.replace(/\/+$/, '') // drop trailing slashes
+  },
+  remote_admin_token: (v) => String(v ?? '')
 }
 
 /** Validate + persist a single user-editable setting. */

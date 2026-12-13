@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Setting } from '@shared/types'
+import type { Setting, RemoteConnectionState } from '@shared/types'
 import Button from '../components/ui/Button'
 import { TextInput, Select } from '../components/ui/Form'
 import { useToast } from '../context/Toast'
@@ -27,6 +27,7 @@ export default function Settings(): JSX.Element {
   const [version, setVersion] = useState('')
   const [oldPw, setOldPw] = useState('')
   const [newPw, setNewPw] = useState('')
+  const [remote, setRemote] = useState<RemoteConnectionState | null>(null)
 
   const load = async (): Promise<void> => {
     try {
@@ -39,7 +40,31 @@ export default function Settings(): JSX.Element {
   }
   useEffect(() => {
     void load()
+    window.api.remoteGetState().then(setRemote).catch(() => {})
+    const off = window.api.onRemoteState(setRemote)
+    return off
   }, [])
+
+  const remoteConnect = async (): Promise<void> => {
+    try {
+      setRemote(await window.api.remoteConnect())
+      toast.success('Connecting to remote server…')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+  const remoteDisconnect = async (): Promise<void> => {
+    await window.api.remoteDisconnect()
+    toast.info('Disconnected')
+  }
+  const remoteSync = async (): Promise<void> => {
+    try {
+      const r = await window.api.remoteSyncRoster()
+      toast.success(`Pushed ${r.count} student(s) to the server`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   const save = async (key: string, value: string): Promise<void> => {
     try {
@@ -195,6 +220,58 @@ export default function Settings(): JSX.Element {
             </Select>
           </div>
         </div>
+      </Section>
+
+      <Section title="Remote students">
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={map.remote_enabled === '1'}
+            onChange={(e) => save('remote_enabled', e.target.checked ? '1' : '0')}
+          />
+          Enable Remote Students (control phones/laptops over the internet)
+        </label>
+        <TextInput
+          label="Server URL"
+          placeholder="https://your-app.onrender.com"
+          defaultValue={map.remote_server_url ?? ''}
+          key={`url-${map.remote_server_url}`}
+          onBlur={(e) => save('remote_server_url', e.target.value)}
+        />
+        <TextInput
+          label="Admin token (matches ADMIN_TOKEN on the server)"
+          type="password"
+          defaultValue={map.remote_admin_token ?? ''}
+          key={`tok-${map.remote_admin_token}`}
+          onBlur={(e) => save('remote_admin_token', e.target.value)}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-block h-2.5 w-2.5 rounded-full ${remote?.connected ? 'bg-emerald-500' : 'bg-slate-300'}`}
+          />
+          <span className="text-sm text-slate-500">
+            {remote?.connected
+              ? `Connected · ${remote.students.filter((s) => s.online).length} online`
+              : 'Not connected'}
+          </span>
+          {!remote?.connected ? (
+            <Button onClick={remoteConnect}>Connect</Button>
+          ) : (
+            <Button variant="secondary" onClick={remoteDisconnect}>
+              Disconnect
+            </Button>
+          )}
+          <Button variant="secondary" onClick={remoteSync} disabled={!remote?.connected}>
+            Sync roster now
+          </Button>
+        </div>
+        {remote?.error && !remote.connected && (
+          <p className="text-xs text-red-600">{remote.error}</p>
+        )}
+        <p className="note text-xs text-slate-400">
+          Students join at your server URL, sign in with Google (only emails you've added), and
+          appear under Live Control. Deploy steps are in server/README.md.
+        </p>
       </Section>
 
       <Section title={t('settings.security')}>

@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from '../shared/channels'
-import type { ExposedApi, PlayerStatus, PlayerWindowState } from '../shared/types'
+import type {
+  ExposedApi,
+  PlayerStatus,
+  PlayerWindowState,
+  RemoteConnectionState
+} from '../shared/types'
 
 /**
  * Electron wraps a thrown main-process error so the renderer sees a message
@@ -103,7 +108,20 @@ const api: ExposedApi = {
   clearWatchData: () => invoke('data:clearWatch'),
   clearAllData: () => invoke('data:clearAll'),
   backupDatabase: () => invoke('data:backup'),
-  restoreDatabase: () => invoke('data:restore')
+  restoreDatabase: () => invoke('data:restore'),
+
+  // remote students (R4)
+  remoteGetState: () => invoke('remote:getState'),
+  remoteConnect: () => invoke('remote:connect'),
+  remoteDisconnect: () => invoke('remote:disconnect'),
+  remoteSyncRoster: () => invoke('remote:syncRoster'),
+  remoteCommand: (target, command) => invoke('remote:command', target, command),
+  remoteChangeVideo: (email, videoId) => invoke('remote:changeVideo', email, videoId),
+  onRemoteState: (cb: (state: RemoteConnectionState) => void) => {
+    const listener = (_e: unknown, state: RemoteConnectionState): void => cb(state)
+    ipcRenderer.on('remote:state', listener)
+    return () => ipcRenderer.removeListener('remote:state', listener)
+  }
 }
 
 if (process.contextIsolated) {

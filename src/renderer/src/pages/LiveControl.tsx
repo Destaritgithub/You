@@ -10,6 +10,7 @@ import Button from '../components/ui/Button'
 import { Select } from '../components/ui/Form'
 import { useToast } from '../context/Toast'
 import StudentCard from './live/StudentCard'
+import RemotePanel from './live/RemotePanel'
 
 export default function LiveControl(): JSX.Element {
   const toast = useToast()
@@ -191,6 +192,9 @@ export default function LiveControl(): JSX.Element {
           ))}
         </div>
       )}
+
+      {/* Remote students (phones/laptops) — only shows when Remote mode is on */}
+      <RemotePanel />
     </div>
   )
 }

@@ -9,9 +9,12 @@ import {
 } from '../../shared/ranges'
 import type { PlayerStatus, PlayerStateName, PlayerEventType } from '../../shared/types'
 
+export type WatchSource = 'local' | 'remote'
+
 interface TrackState {
   studentId: number
   youtubeId: string
+  source: WatchSource
   videoDbId: number
   sessionId: number
   ranges: Range[] // cumulative union (seeded from stored progress)
@@ -27,7 +30,8 @@ interface TrackState {
 }
 
 const states = new Map<string, TrackState>()
-const keyOf = (studentId: number, youtubeId: string): string => `${studentId}:${youtubeId}`
+const keyOf = (studentId: number, youtubeId: string, source: WatchSource): string =>
+  `${studentId}:${youtubeId}:${source}`
 
 function heartbeatMs(): number {
   return Math.max(1000, getIntSetting('heartbeat_interval_seconds', 10) * 1000)
@@ -63,6 +67,7 @@ function openState(
   studentId: number,
   youtubeId: string,
   videoDbId: number,
+  source: WatchSource,
   status: PlayerStatus
 ): TrackState {
   const db = getDatabase()
@@ -75,14 +80,15 @@ function openState(
   const sessionId = Number(
     db
       .prepare(
-        'INSERT INTO watch_sessions (student_id, video_id, seconds_played) VALUES (?, ?, 0)'
+        'INSERT INTO watch_sessions (student_id, video_id, seconds_played, source) VALUES (?, ?, 0, ?)'
       )
-      .run(studentId, videoDbId).lastInsertRowid
+      .run(studentId, videoDbId, source).lastInsertRowid
   )
 
   const st: TrackState = {
     studentId,
     youtubeId,
+    source,
     videoDbId,
     sessionId,
     ranges: existing ? parseRanges(existing.watched_ranges) : [],
@@ -96,7 +102,7 @@ function openState(
     prevState: null,
     lastPersistAt: Date.now()
   }
-  states.set(keyOf(studentId, youtubeId), st)
+  states.set(keyOf(studentId, youtubeId, source), st)
   return st
 }
 
@@ -109,14 +115,15 @@ function persist(st: TrackState): void {
 
   db.prepare(
     `INSERT INTO watch_progress
-       (student_id, video_id, watched_ranges, percent_watched, total_seconds_played, last_position, completed, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+       (student_id, video_id, watched_ranges, percent_watched, total_seconds_played, last_position, completed, last_source, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(student_id, video_id) DO UPDATE SET
        watched_ranges = excluded.watched_ranges,
        percent_watched = excluded.percent_watched,
        total_seconds_played = excluded.total_seconds_played,
        last_position = excluded.last_position,
        completed = excluded.completed,
+       last_source = excluded.last_source,
        updated_at = excluded.updated_at`
   ).run(
     st.studentId,
@@ -125,7 +132,8 @@ function persist(st: TrackState): void {
     Math.round(pct * 100) / 100,
     Math.round(total * 100) / 100,
     Math.round(st.lastPos * 100) / 100,
-    completed
+    completed,
+    st.source
   )
 
   db.prepare('UPDATE watch_sessions SET seconds_played = ? WHERE id = ?').run(
@@ -141,14 +149,14 @@ function finalize(st: TrackState): void {
   getDatabase()
     .prepare("UPDATE watch_sessions SET ended_at = datetime('now') WHERE id = ?")
     .run(st.sessionId)
-  states.delete(keyOf(st.studentId, st.youtubeId))
+  states.delete(keyOf(st.studentId, st.youtubeId, st.source))
 }
 
 /**
  * Feed a live status into the tracker. Counts only real forward playback while
  * the state is "playing"; pauses, buffering and seeks never inflate the totals.
  */
-export function ingestStatus(status: PlayerStatus): void {
+export function ingestStatus(status: PlayerStatus, source: WatchSource = 'local'): void {
   // No video loaded -> close any open sessions for this student.
   if (!status.videoId) {
     finalizeStudent(status.studentId)
@@ -158,9 +166,9 @@ export function ingestStatus(status: PlayerStatus): void {
   const videoDbId = videoDbIdFor(status.videoId)
   if (videoDbId == null) return // unknown video (not in library) — skip
 
-  const key = keyOf(status.studentId, status.videoId)
+  const key = keyOf(status.studentId, status.videoId, source)
   let st = states.get(key)
-  if (!st) st = openState(status.studentId, status.videoId, videoDbId, status)
+  if (!st) st = openState(status.studentId, status.videoId, videoDbId, source, status)
 
   if (status.duration > 0) st.duration = status.duration
 
