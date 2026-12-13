@@ -8,6 +8,13 @@ const serverUrl = process.env.SERVER_URL ?? 'http://localhost:5123'
 export default defineConfig({
   plugins: [react()],
   base: './', // assets load relative to wherever the server serves the page
+  // Pin PostCSS to an empty inline config. Without this, Vite searches parent
+  // folders and (in this monorepo) picks up the desktop app's Tailwind
+  // postcss.config.cjs at the repo root, which fails on the server because
+  // tailwindcss isn't installed here. The student client uses plain CSS.
+  css: {
+    postcss: { plugins: [] }
+  },
   build: {
     outDir: '../public',
     emptyOutDir: true
