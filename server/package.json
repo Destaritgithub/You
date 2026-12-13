@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "dev:client": "npm --prefix client run dev",
-    "build:client": "npm --prefix client install && npm --prefix client run build",
-    "build": "npm run build:client && tsc -p tsconfig.json",
+    "build:client": "npm --prefix client install --include=dev && npm --prefix client run build",    "build": "npm run build:client && tsc -p tsconfig.json",
     "build:server": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
