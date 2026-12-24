@@ -129,7 +129,11 @@ export function createApp(): express.Express {
         }
       },
       // YouTube's iframe needs embedding allowed; COEP would block it.
-      crossOriginEmbedderPolicy: false
+      crossOriginEmbedderPolicy: false,
+      // Google Sign-In opens a popup and talks back via postMessage. Helmet's
+      // default COOP ("same-origin") severs that link and leaves the student on
+      // a blank screen after choosing an account — allow popups so GIS works.
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }
     })
   )
   app.use(corsMiddleware)
