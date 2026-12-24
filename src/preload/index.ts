@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from '../shared/channels'
 import type {
   ExposedApi,
+  LabBrowserState,
   PlayerStatus,
   PlayerWindowState,
   RemoteConnectionState
@@ -126,6 +127,22 @@ const api: ExposedApi = {
     const listener = (): void => cb()
     ipcRenderer.on('remote:studentsChanged', listener)
     return () => ipcRenderer.removeListener('remote:studentsChanged', listener)
+  },
+
+  // lab browsers (Chrome per student on one shared PC)
+  browserGetState: () => invoke('browser:getState'),
+  browserListProfiles: () => invoke('browser:listProfiles'),
+  browserSetProfile: (email, profileDir) => invoke('browser:setProfile', email, profileDir),
+  browserLaunch: (studentId) => invoke('browser:launch', studentId),
+  browserLaunchActive: () => invoke('browser:launchActive'),
+  browserCommand: (studentId, command) => invoke('browser:command', studentId, command),
+  browserCommandAll: (command) => invoke('browser:commandAll', command),
+  browserCommandGroup: (groupId, command) => invoke('browser:commandGroup', groupId, command),
+  browserChangeVideo: (studentId, videoDbId) => invoke('browser:changeVideo', studentId, videoDbId),
+  onBrowserState: (cb: (state: LabBrowserState) => void) => {
+    const listener = (_e: unknown, state: LabBrowserState): void => cb(state)
+    ipcRenderer.on('browser:state', listener)
+    return () => ipcRenderer.removeListener('browser:state', listener)
   }
 }
 

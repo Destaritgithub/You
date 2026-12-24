@@ -9,7 +9,7 @@ import {
 } from '../../shared/ranges'
 import type { PlayerStatus, PlayerStateName, PlayerEventType } from '../../shared/types'
 
-export type WatchSource = 'local' | 'remote'
+export type WatchSource = 'local' | 'remote' | 'browser'
 
 interface TrackState {
   studentId: number

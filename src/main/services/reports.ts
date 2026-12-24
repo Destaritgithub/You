@@ -257,7 +257,12 @@ export async function exportReport(
     'Time played (s)': Math.round(r.total_seconds_played),
     'Percent watched': Math.round(r.percent_watched * 10) / 10,
     Completed: r.completed ? 'Yes' : 'No',
-    'Watched on': r.source === 'remote' ? 'Remote (phone)' : 'Local (PC tab)',
+    'Watched on':
+      r.source === 'remote'
+        ? 'Remote (phone)'
+        : r.source === 'browser'
+          ? 'Chrome (lab)'
+          : 'Local (PC tab)',
     'Currently assigned': r.assignment_active ? 'Yes' : 'No',
     'Last active': r.last_active ?? ''
   }))

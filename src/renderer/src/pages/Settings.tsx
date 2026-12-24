@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { Setting, RemoteConnectionState } from '@shared/types'
+import type {
+  Setting,
+  RemoteConnectionState,
+  LabBrowserState,
+  ChromeProfile
+} from '@shared/types'
 import Button from '../components/ui/Button'
 import { TextInput, Select } from '../components/ui/Form'
 import { useToast } from '../context/Toast'
@@ -28,6 +33,8 @@ export default function Settings(): JSX.Element {
   const [oldPw, setOldPw] = useState('')
   const [newPw, setNewPw] = useState('')
   const [remote, setRemote] = useState<RemoteConnectionState | null>(null)
+  const [lab, setLab] = useState<LabBrowserState | null>(null)
+  const [profiles, setProfiles] = useState<ChromeProfile[]>([])
 
   const load = async (): Promise<void> => {
     try {
@@ -41,9 +48,24 @@ export default function Settings(): JSX.Element {
   useEffect(() => {
     void load()
     window.api.remoteGetState().then(setRemote).catch(() => {})
+    window.api.browserGetState().then(setLab).catch(() => {})
+    window.api.browserListProfiles().then(setProfiles).catch(() => {})
     const off = window.api.onRemoteState(setRemote)
-    return off
+    const offLab = window.api.onBrowserState(setLab)
+    return () => {
+      off()
+      offLab()
+    }
   }, [])
+
+  const setProfileFor = async (email: string, dir: string): Promise<void> => {
+    try {
+      await window.api.browserSetProfile(email, dir || null)
+      setLab(await window.api.browserGetState())
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   const remoteConnect = async (): Promise<void> => {
     try {
@@ -272,6 +294,79 @@ export default function Settings(): JSX.Element {
           Students join at your server URL, sign in with Google (only emails you've added), and
           appear under Live Control. Deploy steps are in server/README.md.
         </p>
+      </Section>
+
+      <Section title="Lab browsers (Chrome)">
+        <p className="text-xs text-slate-500">
+          Play each student's assigned video in their own Chrome profile on this PC, while you keep
+          control and watch-time tracking from Live Control. Map each student to their Chrome
+          profile below.
+        </p>
+        <div className="flex items-center gap-2 text-sm">
+          <span
+            className={`inline-block h-2.5 w-2.5 rounded-full ${lab?.chromeFound ? 'bg-emerald-500' : 'bg-red-500'}`}
+          />
+          <span className="text-slate-500">
+            {lab?.chromeFound ? 'Chrome found on this PC' : 'Chrome not found'}
+            {profiles.length > 0 ? ` · ${profiles.length} profile(s)` : ''}
+          </span>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={map.browser_low_quality !== '0'}
+            onChange={(e) => save('browser_low_quality', e.target.checked ? '1' : '0')}
+          />
+          Save bandwidth — request lowest quality (≈144p) in lab browsers
+        </label>
+
+        {/* Per-student profile mapping */}
+        {lab && lab.students.length > 0 && (
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            {lab.students.map((s) => {
+              const current =
+                s.profileDir && profiles.some((p) => p.dir === s.profileDir) ? s.profileDir : ''
+              return (
+                <div key={s.studentId} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm text-slate-700">{s.name}</div>
+                    <div className="truncate text-[11px] text-slate-400">{s.email}</div>
+                  </div>
+                  <div className="w-56 shrink-0">
+                    <Select
+                      value={current}
+                      onChange={(e) => setProfileFor(s.email, e.target.value)}
+                    >
+                      <option value="">
+                        {profiles.length ? 'Auto / not mapped' : 'No Chrome profiles found'}
+                      </option>
+                      {profiles.map((p) => (
+                        <option key={p.dir} value={p.dir}>
+                          {p.name}
+                          {p.email ? ` (${p.email})` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {lab && lab.students.length === 0 && (
+          <p className="text-xs text-slate-400">
+            No active students yet. Add students first, then map their Chrome profiles here.
+          </p>
+        )}
+
+        <TextInput
+          label="Chrome path (optional — only if Chrome isn't found automatically)"
+          placeholder="C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+          defaultValue={map.browser_chrome_path ?? ''}
+          key={`chrome-${map.browser_chrome_path}`}
+          onBlur={(e) => save('browser_chrome_path', e.target.value)}
+        />
       </Section>
 
       <Section title={t('settings.security')}>

@@ -250,7 +250,7 @@ export interface ReportRow {
   completed: number
   last_active: string | null
   assignment_active: number
-  source: 'local' | 'remote'
+  source: 'local' | 'remote' | 'browser'
 }
 
 export interface DashboardData {
@@ -341,6 +341,53 @@ export type RemoteCommandTarget =
   | { kind: 'all' }
   | { kind: 'group'; groupId: number }
   | { kind: 'student'; email: string }
+
+// ---------------------------------------------------------------------------
+// Lab-browser mode: play each student's video in their own Chrome profile on
+// one shared PC, while the app keeps control + watch-time tracking over
+// localhost. See src/main/browser/*.
+// ---------------------------------------------------------------------------
+
+/** A Chrome profile installed on this machine. */
+export interface ChromeProfile {
+  dir: string // profile directory name, e.g. "Default" or "Profile 1"
+  name: string // the display name Chrome shows for the profile
+  email: string | null // the Google account on the profile, if known
+}
+
+/** Init payload the browser player page fetches over localhost. */
+export interface BrowserInit {
+  studentId: number
+  studentName: string
+  email: string
+  videoId: string | null
+  volume: number
+  muted: boolean
+  resumeSeconds: number
+  lowQuality: boolean // request the lowest video quality (bandwidth saver)
+  heartbeatSeconds: number
+}
+
+/** One student's lab-browser session, for the admin control panel. */
+export interface BrowserSessionView {
+  studentId: number
+  name: string
+  email: string
+  profileDir: string | null // mapped Chrome profile, or null if unmapped
+  profileLabel: string | null // human label for the mapped profile
+  online: boolean // a Chrome tab is currently connected
+  state: PlayerStateName
+  position: number
+  duration: number
+  videoId: string | null
+}
+
+/** Snapshot of lab-browser mode for the admin UI. */
+export interface LabBrowserState {
+  chromeFound: boolean // chrome.exe located on this machine
+  lowQuality: boolean // the "force low quality" setting
+  students: BrowserSessionView[]
+}
 
 /** A command the admin sends to one or more student views. */
 export type PlayerCommand =
@@ -460,4 +507,16 @@ export interface ExposedApi {
   remoteChangeVideo: (email: string, videoDbId: number) => Promise<void>
   onRemoteState: (cb: (state: RemoteConnectionState) => void) => () => void
   onRemoteStudentsChanged: (cb: () => void) => () => void
+
+  // --- lab browsers (Chrome per student on one shared PC) ---
+  browserGetState: () => Promise<LabBrowserState>
+  browserListProfiles: () => Promise<ChromeProfile[]>
+  browserSetProfile: (email: string, profileDir: string | null) => Promise<void>
+  browserLaunch: (studentId: number) => Promise<void>
+  browserLaunchActive: () => Promise<{ launched: number; skipped: number }>
+  browserCommand: (studentId: number, command: PlayerCommand) => Promise<void>
+  browserCommandAll: (command: PlayerCommand) => Promise<void>
+  browserCommandGroup: (groupId: number, command: PlayerCommand) => Promise<void>
+  browserChangeVideo: (studentId: number, videoDbId: number) => Promise<void>
+  onBrowserState: (cb: (state: LabBrowserState) => void) => () => void
 }

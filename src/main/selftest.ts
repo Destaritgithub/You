@@ -4,12 +4,15 @@
 // CVC_DB_PATH). It is never part of normal use.
 
 import { ipcMain } from 'electron'
+import http from 'http'
 import * as groups from './services/groups'
 import * as students from './services/students'
 import * as videos from './services/videos'
 import * as assignments from './services/assignments'
 import { getDatabase } from './db'
 import { playerManager } from './player/playerManager'
+import { browserManager } from './browser/browserManager'
+import { getPlayerServerInfo } from './server/playerServer'
 import { ingestStatus, finalizeStudent } from './player/tracking'
 import * as reports from './services/reports'
 import * as auth from './services/auth'
@@ -432,6 +435,149 @@ export function runRemoteTrackingSelfTest(): boolean {
     console.error('[remote-tracking] FAILED ❌')
     return false
   }
+}
+
+/**
+ * Lab-browser mode self-test (CVC_SMOKE=8). Exercises the real HTTP + SSE
+ * channel the student's Chrome talks to: token auth, init, a pushed command
+ * over SSE, and a status heartbeat that lands in watch_progress tagged
+ * 'browser'. No real Chrome needed — we act as the browser page over loopback.
+ */
+export async function runBrowserSmoke(): Promise<boolean> {
+  try {
+    console.log('[browser-smoke] lab-browser HTTP/SSE channel')
+    const info = getPlayerServerInfo()
+    if (!info) throw new Error('player server not started')
+    const origin = info.origin
+    const token = browserManager.getToken()
+    check('server issued a token', token.length > 0)
+
+    const db = getDatabase()
+    const s = students.createStudent({ full_name: 'Lab Kid', email: 'lab@example.com' })
+    const YT = 'labTESTvid1'
+    const vid = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id) VALUES ('Lab','https://youtu.be/labTESTvid1','labTESTvid1')"
+        )
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(vid, { kind: 'students', studentIds: [s.id] })
+
+    // GET init with the token -> the assigned video comes back.
+    const init = await httpJson(`${origin}/api/b/init?sid=${s.id}&token=${token}`)
+    check('init returns the assigned video', init.status === 200 && init.json?.videoId === YT)
+    check('init carries low-quality flag', typeof init.json?.lowQuality === 'boolean')
+
+    // GET init WITHOUT the token -> rejected.
+    const noTok = await httpJson(`${origin}/api/b/init?sid=${s.id}`)
+    check('init without token is forbidden', noTok.status === 403)
+
+    // browser.html is served.
+    const page = await httpText(`${origin}/browser.html`)
+    check('browser.html is served', page.status === 200 && page.body.includes('/api/b/init'))
+
+    // Open the SSE command stream, then push a command and see it arrive.
+    const sse = openSse(`${origin}/api/b/commands?sid=${s.id}&token=${token}`)
+    await waitForAsync(() => browserManagerHasSession(s.id), 3000)
+    check('SSE stream registered a session', browserManagerHasSession(s.id))
+
+    browserManager.command(s.id, { type: 'play' })
+    const got = await sse.waitForData(3000)
+    check('command pushed over SSE', got.includes('"type":"play"'))
+
+    // Post a few status heartbeats as the playing page would.
+    for (let t = 0; t <= 5; t++) {
+      await httpPost(`${origin}/api/b/status?sid=${s.id}&token=${token}`, {
+        state: 'playing', position: t, duration: 100, volume: 100, muted: false, videoId: YT
+      })
+    }
+    // Closing the stream finalises the session (persists progress).
+    sse.close()
+    await waitForAsync(() => !browserManagerHasSession(s.id), 3000)
+
+    const prog = db
+      .prepare('SELECT total_seconds_played, last_source FROM watch_progress WHERE student_id = ? AND video_id = ?')
+      .get<{ total_seconds_played: number; last_source: string }>(s.id, vid)
+    check('browser watch time recorded', !!prog && prog.total_seconds_played >= 4)
+    check('watch source tagged browser', prog?.last_source === 'browser')
+
+    const sess = db
+      .prepare('SELECT source FROM watch_sessions WHERE student_id = ?')
+      .get<{ source: string }>(s.id)
+    check('session tagged browser', sess?.source === 'browser')
+
+    console.log('[browser-smoke] ALL CHECKS PASSED ✅')
+    return true
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    console.error('[browser-smoke] FAILED ❌')
+    return false
+  }
+}
+
+// --- tiny loopback HTTP helpers for the browser smoke test ---
+function httpText(url: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    http
+      .get(url, (res) => {
+        let body = ''
+        res.on('data', (c) => (body += c))
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }))
+      })
+      .on('error', reject)
+  })
+}
+async function httpJson(url: string): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  const r = await httpText(url)
+  let json: Record<string, unknown> | null = null
+  try {
+    json = JSON.parse(r.body)
+  } catch {
+    json = null
+  }
+  return { status: r.status, json }
+}
+function httpPost(url: string, data: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(data)
+    const u = new URL(url)
+    const req = http.request(
+      { hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } },
+      (res) => {
+        res.on('data', () => {})
+        res.on('end', () => resolve(res.statusCode ?? 0))
+      }
+    )
+    req.on('error', reject)
+    req.write(body)
+    req.end()
+  })
+}
+function openSse(url: string): { waitForData: (ms: number) => Promise<string>; close: () => void } {
+  let buffer = ''
+  const u = new URL(url)
+  const req = http.get({ hostname: u.hostname, port: u.port, path: u.pathname + u.search })
+  req.on('response', (res) => res.on('data', (c) => (buffer += c.toString())))
+  return {
+    waitForData: (ms) =>
+      new Promise((resolve) => {
+        const t0 = Date.now()
+        const iv = setInterval(() => {
+          if (buffer.includes('data:') || Date.now() - t0 > ms) {
+            clearInterval(iv)
+            resolve(buffer)
+          }
+        }, 100)
+      }),
+    close: () => req.destroy()
+  }
+}
+function browserManagerHasSession(studentId: number): boolean {
+  return browserManager.getState().students.some((s) => s.studentId === studentId && s.online)
+}
+function waitForAsync(cond: () => boolean, timeoutMs: number): Promise<boolean> {
+  return waitFor(cond, timeoutMs)
 }
 
 function waitFor(cond: () => boolean, timeoutMs: number): Promise<boolean> {

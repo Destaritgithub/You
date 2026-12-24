@@ -11,6 +11,7 @@ import { Select } from '../components/ui/Form'
 import { useToast } from '../context/Toast'
 import StudentCard from './live/StudentCard'
 import RemotePanel from './live/RemotePanel'
+import LabBrowserPanel from './live/LabBrowserPanel'
 
 export default function LiveControl(): JSX.Element {
   const toast = useToast()
@@ -192,6 +193,9 @@ export default function LiveControl(): JSX.Element {
           ))}
         </div>
       )}
+
+      {/* Lab browsers — play each student's video in their own Chrome profile */}
+      <LabBrowserPanel />
 
       {/* Remote students (phones/laptops) — only shows when Remote mode is on */}
       <RemotePanel />

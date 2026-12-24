@@ -224,10 +224,16 @@ export default function Reports(): JSX.Element {
                         'rounded-full px-2 py-0.5 text-xs font-medium',
                         r.source === 'remote'
                           ? 'bg-violet-100 text-violet-700'
-                          : 'bg-slate-100 text-slate-500'
+                          : r.source === 'browser'
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : 'bg-slate-100 text-slate-500'
                       ].join(' ')}
                     >
-                      {r.source === 'remote' ? 'Remote (phone)' : 'Local (PC tab)'}
+                      {r.source === 'remote'
+                        ? 'Remote (phone)'
+                        : r.source === 'browser'
+                          ? 'Chrome (lab)'
+                          : 'Local (PC tab)'}
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-right text-xs text-slate-400">

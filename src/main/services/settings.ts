@@ -66,7 +66,10 @@ const SETTING_RULES: Record<string, (v: unknown) => string> = {
     if (!/^https?:\/\/.+/i.test(s)) throw new ValidationError('Server URL must start with http:// or https://')
     return s.replace(/\/+$/, '') // drop trailing slashes
   },
-  remote_admin_token: (v) => String(v ?? '')
+  remote_admin_token: (v) => String(v ?? ''),
+  // Lab browsers (Chrome per student)
+  browser_low_quality: (v) => oneOf(String(v), ['0', '1']),
+  browser_chrome_path: (v) => String(v ?? '').trim()
 }
 
 /** Validate + persist a single user-editable setting. */

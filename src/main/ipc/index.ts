@@ -13,6 +13,8 @@ import * as data from '../services/data'
 import { updateSetting } from '../services/settings'
 import { playerManager } from '../player/playerManager'
 import { remoteManager } from '../remote/remoteManager'
+import { browserManager } from '../browser/browserManager'
+import { listChromeProfiles } from '../browser/chrome'
 import type {
   AppInfo,
   PlayerServerInfo,
@@ -273,4 +275,30 @@ export function registerIpcHandlers(): void {
   handle('remote:changeVideo', (email, videoId) =>
     remoteManager.changeVideo(reqString(email, 'email', 254), reqId(videoId, 'videoId'))
   )
+
+  // --- lab browsers (Chrome per student on one shared PC) ---
+  handle('browser:getState', () => browserManager.getState())
+  handle('browser:listProfiles', () => listChromeProfiles())
+  handle('browser:setProfile', (email, dir) =>
+    browserManager.setProfile(
+      reqString(email, 'email', 254),
+      dir === null || dir === undefined ? null : reqString(dir, 'profile', 200)
+    )
+  )
+  handle('browser:launch', (studentId) => {
+    browserManager.launch(reqId(studentId, 'studentId'))
+  })
+  handle('browser:launchActive', () => browserManager.launchActive())
+  handle('browser:command', (studentId, command) => {
+    browserManager.command(reqId(studentId, 'studentId'), validateCommand(command))
+  })
+  handle('browser:commandAll', (command) => {
+    browserManager.commandAll(validateCommand(command))
+  })
+  handle('browser:commandGroup', (groupId, command) => {
+    browserManager.commandGroup(reqId(groupId, 'groupId'), validateCommand(command))
+  })
+  handle('browser:changeVideo', (studentId, videoId) => {
+    browserManager.changeVideo(reqId(studentId, 'studentId'), reqId(videoId, 'videoId'))
+  })
 }

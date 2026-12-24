@@ -3,6 +3,7 @@ import { join } from 'path'
 import { existsSync } from 'fs'
 import express from 'express'
 import type { Server } from 'http'
+import { browserManager } from '../browser/browserManager'
 import type { PlayerServerInfo } from '../../shared/types'
 
 let server: Server | null = null
@@ -43,6 +44,43 @@ export function startPlayerServer(): Promise<PlayerServerInfo> {
   // Explicit health check, handy for debugging.
   expressApp.get('/health', (_req, res) => {
     res.json({ ok: true, dir: playerDir })
+  })
+
+  // --- lab-browser mode API (used by browser.html in the student's Chrome) ---
+  // Everything is loopback-only; the per-run token stops other local pages or
+  // processes from reading student data or pushing commands.
+  const jsonBody = express.json({ limit: '16kb' })
+
+  const auth = (req: express.Request, res: express.Response): number | null => {
+    if (!browserManager.checkToken(req.query.token)) {
+      res.status(403).json({ error: 'forbidden' })
+      return null
+    }
+    const sid = Number(req.query.sid)
+    if (!Number.isInteger(sid) || sid <= 0) {
+      res.status(400).json({ error: 'bad sid' })
+      return null
+    }
+    return sid
+  }
+
+  expressApp.get('/api/b/init', (req, res) => {
+    const sid = auth(req, res)
+    if (sid === null) return
+    res.json(browserManager.buildInit(sid))
+  })
+
+  expressApp.get('/api/b/commands', (req, res) => {
+    const sid = auth(req, res)
+    if (sid === null) return
+    browserManager.openStream(sid, req, res)
+  })
+
+  expressApp.post('/api/b/status', jsonBody, (req, res) => {
+    const sid = auth(req, res)
+    if (sid === null) return
+    browserManager.ingest(sid, (req.body ?? {}) as Record<string, unknown>)
+    res.json({ ok: true })
   })
 
   return new Promise((resolve, reject) => {

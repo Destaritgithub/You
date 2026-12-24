@@ -8,6 +8,7 @@ import { registerIpcHandlers } from './ipc'
 import { playerManager } from './player/playerManager'
 import { finalizeAll as finalizeTracking } from './player/tracking'
 import { remoteManager } from './remote/remoteManager'
+import { browserManager } from './browser/browserManager'
 import { getBoolSetting, getSetting } from './services/settings'
 import { initLogging, logger } from './logger'
 
@@ -78,6 +79,7 @@ app.whenReady().then(async () => {
   if (adminWindow) {
     playerManager.setAdminWindow(adminWindow)
     remoteManager.setAdminWindow(adminWindow)
+    browserManager.init({ adminWindow, origin: serverInfo.origin })
   }
 
   // Auto-connect to the relay server if the admin enabled Remote Students.
@@ -115,6 +117,10 @@ app.whenReady().then(async () => {
   } else if (process.env.CVC_SMOKE === '7') {
     const { runRemoteTrackingSelfTest } = await import('./selftest')
     const ok = runRemoteTrackingSelfTest()
+    setTimeout(() => app.exit(ok ? 0 : 1), 300)
+  } else if (process.env.CVC_SMOKE === '8') {
+    const { runBrowserSmoke } = await import('./selftest')
+    const ok = await runBrowserSmoke()
     setTimeout(() => app.exit(ok ? 0 : 1), 300)
   }
 
