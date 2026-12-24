@@ -131,6 +131,20 @@ const migrations: Migration[] = [
       db.exec("ALTER TABLE watch_sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
       db.exec("ALTER TABLE watch_progress ADD COLUMN last_source TEXT NOT NULL DEFAULT 'local'")
     }
+  },
+  {
+    version: 4,
+    name: 'student-self-registered',
+    up: (db) => {
+      // Mark students who signed themselves up on their phone (Google sign-in)
+      // vs. those the admin added. They are managed identically; this is only
+      // so the admin can see at a glance where a student came from.
+      db.exec('ALTER TABLE students ADD COLUMN self_registered INTEGER NOT NULL DEFAULT 0')
+      // Backfill rows imported before this flag existed.
+      db.exec(
+        "UPDATE students SET self_registered = 1 WHERE notes = 'Self-registered via Google'"
+      )
+    }
   }
 ]
 

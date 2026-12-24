@@ -242,7 +242,19 @@ export default function Students(): JSX.Element {
                       onChange={() => toggleSelect(s.id)}
                     />
                   </td>
-                  <td className="px-5 py-3 font-medium text-slate-800">{s.full_name}</td>
+                  <td className="px-5 py-3 font-medium text-slate-800">
+                    <span className="inline-flex items-center gap-2">
+                      {s.full_name}
+                      {s.self_registered === 1 && (
+                        <span
+                          title="Signed up remotely with Google"
+                          className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700"
+                        >
+                          Remote
+                        </span>
+                      )}
+                    </span>
+                  </td>
                   <td className="px-5 py-3 text-slate-600">{s.email}</td>
                   <td className="px-5 py-3 text-slate-500">{s.phone ?? '—'}</td>
                   <td className="px-5 py-3 text-slate-600">{s.group_name ?? '—'}</td>

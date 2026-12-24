@@ -219,6 +219,7 @@ class RemoteManager {
           full_name: s.name || email.split('@')[0],
           email,
           is_active: true,
+          self_registered: true,
           notes: 'Self-registered via Google'
         })
         this.emailToId.set(email, created.id)

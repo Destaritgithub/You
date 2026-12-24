@@ -15,6 +15,7 @@ export interface Student {
   group_id: number | null
   notes: string | null
   is_active: number // 0 | 1 (SQLite has no boolean)
+  self_registered: number // 0 = added by admin, 1 = self-signed-up remotely
   created_at: string
 }
 
@@ -109,6 +110,7 @@ export interface StudentInput {
   group_id?: number | null
   notes?: string | null
   is_active?: boolean
+  self_registered?: boolean
 }
 
 export interface StudentFilter {

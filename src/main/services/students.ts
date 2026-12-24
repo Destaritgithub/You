@@ -66,6 +66,7 @@ function validateInput(input: StudentInput): {
   group_id: number | null
   notes: string | null
   is_active: number
+  self_registered: number
 } {
   const db = getDatabase()
   const full_name = reqString(input.full_name, 'Full name', 200)
@@ -78,7 +79,8 @@ function validateInput(input: StudentInput): {
     if (!exists) throw new ValidationError('The selected group does not exist')
   }
   const is_active = input.is_active === undefined ? 1 : input.is_active ? 1 : 0
-  return { full_name, email, phone, group_id, notes, is_active }
+  const self_registered = input.self_registered ? 1 : 0
+  return { full_name, email, phone, group_id, notes, is_active, self_registered }
 }
 
 export function createStudent(input: StudentInput): Student {
@@ -87,10 +89,10 @@ export function createStudent(input: StudentInput): Student {
   try {
     const res = db
       .prepare(
-        `INSERT INTO students (full_name, email, phone, group_id, notes, is_active)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO students (full_name, email, phone, group_id, notes, is_active, self_registered)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(v.full_name, v.email, v.phone, v.group_id, v.notes, v.is_active)
+      .run(v.full_name, v.email, v.phone, v.group_id, v.notes, v.is_active, v.self_registered)
     return requireStudent(Number(res.lastInsertRowid))
   } catch (err) {
     rethrowUnique(err)
