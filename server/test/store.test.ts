@@ -35,6 +35,20 @@ describe('store', () => {
     expect(a.position).toBe(12)
   })
 
+  it('self-signup registers and survives an admin roster refresh', () => {
+    const s = store.register('new@x.com', 'New Kid')
+    expect(s.verified).toBe(true)
+    expect(s.selfSignup).toBe(true)
+    // Admin pushes a roster that does NOT include the self-signup.
+    store.setRoster([{ email: 'a@x.com', name: 'A' }])
+    expect(store.isAllowed('new@x.com')).toBe(true) // preserved
+    expect(store.isAllowed('a@x.com')).toBe(true)
+    // Registering an email the admin already has just marks verified.
+    const a = store.register('a@x.com', 'A')
+    expect(a.selfSignup).toBe(false)
+    expect(a.verified).toBe(true)
+  })
+
   it('offline clears playing state', () => {
     store.setRoster([{ email: 'a@x.com', name: 'A' }])
     store.updateStatus('a@x.com', { state: 'playing' })

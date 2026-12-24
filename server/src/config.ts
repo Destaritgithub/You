@@ -63,7 +63,11 @@ export const config = {
 
   // Dev-only bypass so the join flow can be tested without a Google client ID.
   // Always OFF in production. In dev it is ON unless ALLOW_DEV_LOGIN=false.
-  allowDevLogin: !isProd && (process.env.ALLOW_DEV_LOGIN ?? 'true') !== 'false'
+  allowDevLogin: !isProd && (process.env.ALLOW_DEV_LOGIN ?? 'true') !== 'false',
+
+  // Let any Google-verified student self-register (sign up) on first sign-in,
+  // instead of requiring the admin to add their email first. Default ON.
+  allowSelfSignup: (process.env.ALLOW_SELF_SIGNUP ?? 'true') !== 'false'
 }
 
 export type AppConfig = typeof config

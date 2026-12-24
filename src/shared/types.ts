@@ -457,4 +457,5 @@ export interface ExposedApi {
   remoteCommand: (target: RemoteCommandTarget, command: PlayerCommand) => Promise<void>
   remoteChangeVideo: (email: string, videoDbId: number) => Promise<void>
   onRemoteState: (cb: (state: RemoteConnectionState) => void) => () => void
+  onRemoteStudentsChanged: (cb: () => void) => () => void
 }

@@ -65,6 +65,15 @@ export default function Students(): JSX.Element {
     void loadGroups()
   }, [loadGroups])
 
+  // Refresh when students self-register remotely (imported into the local DB).
+  useEffect(() => {
+    const off = window.api.onRemoteStudentsChanged(() => {
+      void loadStudents()
+      void loadGroups()
+    })
+    return off
+  }, [loadStudents, loadGroups])
+
   const refreshAll = async (): Promise<void> => {
     await Promise.all([loadStudents(), loadGroups()])
     setSelected(new Set())

@@ -21,6 +21,7 @@ export interface RemoteStudent {
   groupName: string | null
   videoId: string | null // assigned YouTube id (null = none)
   verified: boolean // true after email/Google verification
+  selfSignup: boolean // joined via self-registration (not added by the admin)
   online: boolean
   deviceType: DeviceType
   state: RemoteState

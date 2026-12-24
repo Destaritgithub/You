@@ -121,6 +121,11 @@ const api: ExposedApi = {
     const listener = (_e: unknown, state: RemoteConnectionState): void => cb(state)
     ipcRenderer.on('remote:state', listener)
     return () => ipcRenderer.removeListener('remote:state', listener)
+  },
+  onRemoteStudentsChanged: (cb: () => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('remote:studentsChanged', listener)
+    return () => ipcRenderer.removeListener('remote:studentsChanged', listener)
   }
 }
 

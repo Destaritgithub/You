@@ -130,13 +130,14 @@ describe('student sign-in', () => {
     })
     expect(wrongCode.status).toBe(403)
 
-    // Email not on the roster.
-    const notRostered = await fetch(`${base}/api/student/dev-login`, {
+    // Email not on the roster -> self-signup is on by default, so it registers.
+    const selfSignup = await fetch(`${base}/api/student/dev-login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code: config.classCode, email: 'ghost@example.com' })
+      body: JSON.stringify({ code: config.classCode, email: 'newcomer@example.com' })
     })
-    expect(notRostered.status).toBe(403)
+    expect(selfSignup.status).toBe(200)
+    expect((await selfSignup.json()).student.verified).toBe(true)
 
     // Happy path -> token + verified student.
     const ok = await fetch(`${base}/api/student/dev-login`, {

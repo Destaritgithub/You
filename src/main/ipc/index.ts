@@ -154,18 +154,27 @@ export function registerIpcHandlers(): void {
   // --- students ---
   handle('students:list', (filter) => students.listStudents(validateStudentFilter(filter)))
   handle('students:get', (id) => students.getStudent(reqId(id)))
-  handle('students:create', (input) => students.createStudent(validateStudentInput(input)))
-  handle('students:update', (id, input) =>
-    students.updateStudent(reqId(id), validateStudentInput(input))
-  )
+  handle('students:create', (input) => {
+    const s = students.createStudent(validateStudentInput(input))
+    remoteManager.syncIfConnected()
+    return s
+  })
+  handle('students:update', (id, input) => {
+    const s = students.updateStudent(reqId(id), validateStudentInput(input))
+    remoteManager.syncIfConnected()
+    return s
+  })
   handle('students:setActive', (id, active) => {
     students.setStudentActive(reqId(id), reqBool(active, 'active'))
+    remoteManager.syncIfConnected()
   })
   handle('students:delete', (id) => {
     students.deleteStudent(reqId(id))
+    remoteManager.syncIfConnected()
   })
   handle('students:assignToGroup', (ids, groupId) => {
     students.assignStudentsToGroup(reqIdArray(ids), optId(groupId, 'groupId'))
+    remoteManager.syncIfConnected()
   })
 
   // --- bulk import ---
@@ -174,7 +183,9 @@ export function registerIpcHandlers(): void {
   )
   handle('students:importCommit', (rows) => {
     assert(Array.isArray(rows), 'Invalid import rows')
-    return importStudentsCommit(rows as ImportRow[])
+    const res = importStudentsCommit(rows as ImportRow[])
+    remoteManager.syncIfConnected()
+    return res
   })
 
   // --- videos ---
@@ -186,11 +197,14 @@ export function registerIpcHandlers(): void {
   })
 
   // --- assignments ---
-  handle('assignments:assignVideo', (videoId, target) =>
-    assignments.assignVideo(reqId(videoId, 'videoId'), validateAssignTarget(target))
-  )
+  handle('assignments:assignVideo', (videoId, target) => {
+    const r = assignments.assignVideo(reqId(videoId, 'videoId'), validateAssignTarget(target))
+    remoteManager.syncIfConnected()
+    return r
+  })
   handle('assignments:unassignStudent', (studentId) => {
     assignments.unassignStudent(reqId(studentId, 'studentId'))
+    remoteManager.syncIfConnected()
   })
 
   // --- player window / live control ---

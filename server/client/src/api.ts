@@ -4,6 +4,7 @@
 export interface PublicConfig {
   googleClientId: string | null
   allowDevLogin: boolean
+  allowSelfSignup: boolean
 }
 
 export interface StudentSelf {

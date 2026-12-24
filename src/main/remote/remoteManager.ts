@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client'
 import { getDatabase } from '../db'
 import { getSetting, getBoolSetting } from '../services/settings'
 import { assignVideo } from '../services/assignments'
+import * as students from '../services/students'
 import { ingestStatus } from '../player/tracking'
 import { logger } from '../logger'
 import type {
@@ -39,6 +40,7 @@ class RemoteManager {
   private serverUrl = ''
   private students: RemoteStudentView[] = []
   private emailToId = new Map<string, number>()
+  private syncTimer: NodeJS.Timeout | null = null
 
   setAdminWindow(win: BrowserWindow): void {
     this.adminWindow = win
@@ -112,6 +114,9 @@ class RemoteManager {
     })
     socket.on('state', (msg: { students: RemoteStudentView[] }) => {
       this.students = Array.isArray(msg?.students) ? msg.students : []
+      // Self-registered students (signed up on their phone) aren't in the local
+      // DB yet — import them so the admin can assign videos and track them.
+      this.importNewStudents(this.students)
       this.forward()
     })
     // One event per student heartbeat — feed the shared watch-time tracker.
@@ -195,6 +200,52 @@ class RemoteManager {
     if (sid) assignVideo(videoDbId, { kind: 'students', studentIds: [sid] })
     await this.syncRoster()
     this.command({ kind: 'student', email }, { type: 'loadVideo', videoId: v.youtube_id, autoplay: false })
+  }
+
+  /** Create local student records for any remote emails we don't have yet. */
+  private importNewStudents(list: RemoteStudentView[]): void {
+    const db = getDatabase()
+    let added = false
+    for (const s of list) {
+      const email = s.email.toLowerCase()
+      if (this.emailToId.has(email)) continue
+      const row = db.prepare('SELECT id FROM students WHERE email = ?').get<{ id: number }>(email)
+      if (row) {
+        this.emailToId.set(email, row.id)
+        continue
+      }
+      try {
+        const created = students.createStudent({
+          full_name: s.name || email.split('@')[0],
+          email,
+          is_active: true,
+          notes: 'Self-registered via Google'
+        })
+        this.emailToId.set(email, created.id)
+        added = true
+        logger.info(`[remote] imported self-registered student ${email}`)
+      } catch {
+        /* duplicate / race — ignore */
+      }
+    }
+    if (added) {
+      // Tell the renderer the student list changed, and push the merged roster
+      // back up so the server treats them as admin-managed too.
+      if (this.adminWindow && !this.adminWindow.isDestroyed()) {
+        this.adminWindow.webContents.send('remote:studentsChanged')
+      }
+      this.syncIfConnected()
+    }
+  }
+
+  /** Debounced roster push — called after local roster/assignment changes. */
+  syncIfConnected(): void {
+    if (!this.connected) return
+    if (this.syncTimer) return
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null
+      this.syncRoster().catch((e) => logger.warn('[remote] auto-sync failed: ' + e.message))
+    }, 400)
   }
 
   private studentIdFor(email: string): number | null {

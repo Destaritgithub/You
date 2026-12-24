@@ -143,7 +143,8 @@ export function createApp(): express.Express {
     // Safe, non-secret values the student page needs.
     res.json({
       googleClientId: config.googleClientId || null,
-      allowDevLogin: config.allowDevLogin
+      allowDevLogin: config.allowDevLogin,
+      allowSelfSignup: config.allowSelfSignup
     })
   })
 
@@ -202,10 +203,13 @@ export function createApp(): express.Express {
       }
       const identity = await verifyGoogleCredential(String(req.body?.credential ?? ''))
       if (!store.isAllowed(identity.email)) {
-        res.status(403).json({
-          error: 'This Google account is not on the class list. Ask your teacher to add your email.'
-        })
-        return
+        if (!config.allowSelfSignup) {
+          res.status(403).json({
+            error: 'This Google account is not on the class list. Ask your teacher to add your email.'
+          })
+          return
+        }
+        store.register(identity.email, identity.name) // self sign-up
       }
       store.markVerified(identity.email)
       res.json({
@@ -230,9 +234,16 @@ export function createApp(): express.Express {
       return
     }
     const email = String(req.body?.email ?? '').trim().toLowerCase()
-    if (!store.isAllowed(email)) {
-      res.status(403).json({ error: 'That email is not on the class list.' })
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Enter a valid email.' })
       return
+    }
+    if (!store.isAllowed(email)) {
+      if (!config.allowSelfSignup) {
+        res.status(403).json({ error: 'That email is not on the class list.' })
+        return
+      }
+      store.register(email, email.split('@')[0]) // self sign-up (dev)
     }
     store.markVerified(email)
     const name = store.get(email)?.name ?? email

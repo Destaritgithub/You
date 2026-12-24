@@ -14,7 +14,11 @@ class Store {
     return email.trim().toLowerCase()
   }
 
-  /** Replace the roster. Keeps live/verified status for emails that remain. */
+  /**
+   * Replace the roster from the admin's list, keeping live/verified status for
+   * emails that remain. Self-registered students not in the admin's list are
+   * preserved (so a sync can't drop someone who just signed up).
+   */
   setRoster(entries: RosterEntryInput[]): void {
     const next = new Map<string, RemoteStudent>()
     for (const e of entries) {
@@ -28,6 +32,7 @@ class Store {
         groupName: e.groupName ?? null,
         videoId: e.videoId ?? null,
         verified: prev?.verified ?? false,
+        selfSignup: prev?.selfSignup ?? false,
         online: prev?.online ?? false,
         deviceType: prev?.deviceType ?? 'unknown',
         state: prev?.state ?? 'offline',
@@ -37,7 +42,42 @@ class Store {
         lastSeen: prev?.lastSeen ?? null
       })
     }
+    // Keep self-signups the admin's list doesn't include yet.
+    for (const [key, s] of this.students) {
+      if (s.selfSignup && !next.has(key)) next.set(key, s)
+    }
     this.students = next
+  }
+
+  /**
+   * Register a student who signed up themselves (first Google sign-in). If the
+   * admin already has them, just mark verified. Returns the student.
+   */
+  register(email: string, name: string): RemoteStudent {
+    const key = Store.key(email)
+    const existing = this.students.get(key)
+    if (existing) {
+      existing.verified = true
+      return existing
+    }
+    const student: RemoteStudent = {
+      email: key,
+      name: name || key,
+      groupId: null,
+      groupName: null,
+      videoId: null,
+      verified: true,
+      selfSignup: true,
+      online: false,
+      deviceType: 'unknown',
+      state: 'offline',
+      position: 0,
+      duration: 0,
+      visible: false,
+      lastSeen: null
+    }
+    this.students.set(key, student)
+    return student
   }
 
   get(email: string): RemoteStudent | undefined {

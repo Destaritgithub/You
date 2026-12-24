@@ -196,9 +196,12 @@ export default function App(): JSX.Element {
     <div className="screen">
       <div className="card">
         <div className="logo">🔐</div>
-        <h1>Sign in</h1>
+        <h1>{cfg?.allowSelfSignup ? 'Sign up or sign in' : 'Sign in'}</h1>
         <p className="sub">
-          Class <strong>{code.trim()}</strong>. Use the Google account your teacher registered.
+          Class <strong>{code.trim()}</strong>.{' '}
+          {cfg?.allowSelfSignup
+            ? 'Sign in with your Google account to join.'
+            : 'Use the Google account your teacher registered.'}
         </p>
 
         {cfg?.googleClientId ? (
