@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest'
 import {
   parseYouTubeId,
   isValidYouTubeId,
+  parseYouTubePlaylistId,
+  isValidPlaylistId,
   youtubeThumbnail,
-  youtubeWatchUrl
+  youtubeWatchUrl,
+  youtubePlaylistUrl
 } from '../shared/youtube'
 
 const ID = 'dQw4w9WgXcQ' // a real, well-formed 11-char id
@@ -70,5 +73,35 @@ describe('url builders', () => {
     expect(youtubeThumbnail(ID)).toBe(`https://i.ytimg.com/vi/${ID}/hqdefault.jpg`)
     expect(youtubeThumbnail(ID, 'mqdefault')).toBe(`https://i.ytimg.com/vi/${ID}/mqdefault.jpg`)
     expect(youtubeWatchUrl(ID)).toBe(`https://www.youtube.com/watch?v=${ID}`)
+  })
+})
+
+const PL = 'PL9pIXTa65ulawhHOnBkpflwRCTQmKFpJ_' // a real-shaped playlist id
+
+describe('parseYouTubePlaylistId', () => {
+  it('parses a /playlist?list= URL (with extra params)', () => {
+    expect(parseYouTubePlaylistId(`https://youtube.com/playlist?list=${PL}&si=abc`)).toBe(PL)
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/playlist?list=${PL}`)).toBe(PL)
+  })
+
+  it('parses the list param on a watch URL', () => {
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/watch?v=${ID}&list=${PL}`)).toBe(PL)
+  })
+
+  it('accepts a bare playlist id but not a video id', () => {
+    expect(parseYouTubePlaylistId(PL)).toBe(PL)
+    expect(parseYouTubePlaylistId(ID)).toBeNull() // 11-char video id is not a playlist
+  })
+
+  it('returns null when there is no playlist', () => {
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/watch?v=${ID}`)).toBeNull()
+    expect(parseYouTubePlaylistId('')).toBeNull()
+    expect(parseYouTubePlaylistId('https://vimeo.com/playlist?list=' + PL)).toBeNull()
+  })
+
+  it('validates playlist id shape and builds a playlist URL', () => {
+    expect(isValidPlaylistId(PL)).toBe(true)
+    expect(isValidPlaylistId('short')).toBe(false)
+    expect(youtubePlaylistUrl(PL)).toBe(`https://www.youtube.com/playlist?list=${PL}`)
   })
 })

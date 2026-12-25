@@ -507,6 +507,44 @@ export async function runBrowserSmoke(): Promise<boolean> {
       .get<{ source: string }>(s.id)
     check('session tagged browser', sess?.source === 'browser')
 
+    // --- playlist assignment: init exposes playlistId; a video that comes up
+    //     during the playlist is auto-added and tracked. ---
+    const p2 = students.createStudent({ full_name: 'Playlist Kid', email: 'pl@example.com' })
+    const PL = 'PLselftestPlaylist01'
+    const plRow = Number(
+      db
+        .prepare(
+          "INSERT INTO videos (title, youtube_url, youtube_id, kind, playlist_id) VALUES ('Lab PL','https://www.youtube.com/playlist?list=PLselftestPlaylist01','PLselftestPlaylist01','playlist','PLselftestPlaylist01')"
+        )
+        .run().lastInsertRowid
+    )
+    assignments.assignVideo(plRow, { kind: 'students', studentIds: [p2.id] })
+
+    const plInit = await httpJson(`${origin}/api/b/init?sid=${p2.id}&token=${token}`)
+    check('playlist init exposes playlistId', plInit.json?.playlistId === PL)
+    check('playlist init has null videoId', plInit.json?.videoId === null)
+
+    const sse2 = openSse(`${origin}/api/b/commands?sid=${p2.id}&token=${token}`)
+    await waitForAsync(() => browserManagerHasSession(p2.id), 3000)
+    const PLAYED = 'plVID123456' // 11 chars, NOT in the library yet
+    for (let t = 0; t <= 5; t++) {
+      await httpPost(`${origin}/api/b/status?sid=${p2.id}&token=${token}`, {
+        state: 'playing', position: t, duration: 100, volume: 100, muted: false, videoId: PLAYED
+      })
+    }
+    sse2.close()
+    await waitForAsync(() => !browserManagerHasSession(p2.id), 3000)
+
+    const autoVid = db
+      .prepare('SELECT id FROM videos WHERE youtube_id = ?')
+      .get<{ id: number }>(PLAYED)
+    check('playlist video auto-added to library', !!autoVid)
+    const plProg = db
+      .prepare('SELECT last_source, total_seconds_played FROM watch_progress WHERE student_id = ? AND video_id = ?')
+      .get<{ last_source: string; total_seconds_played: number }>(p2.id, autoVid!.id)
+    check('playlist video watch time tracked', !!plProg && plProg.total_seconds_played >= 4)
+    check('playlist watch source tagged browser', plProg?.last_source === 'browser')
+
     console.log('[browser-smoke] ALL CHECKS PASSED ✅')
     return true
   } catch (err) {

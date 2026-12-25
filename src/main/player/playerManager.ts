@@ -306,8 +306,8 @@ class PlayerManager {
   changeVideo(studentId: number, videoDbId: number): void {
     const db = getDatabase()
     const video = db
-      .prepare('SELECT youtube_id FROM videos WHERE id = ?')
-      .get<{ youtube_id: string }>(videoDbId)
+      .prepare('SELECT youtube_id, kind, playlist_id FROM videos WHERE id = ?')
+      .get<{ youtube_id: string; kind: string; playlist_id: string | null }>(videoDbId)
     if (!video) throw new Error('Video not found')
 
     // Close the tracking session for whatever they were watching first.
@@ -316,7 +316,15 @@ class PlayerManager {
     // Persist the assignment so tracking + resume know about it.
     assignVideo(videoDbId, { kind: 'students', studentIds: [studentId] })
 
-    this.sendCommand(studentId, { type: 'loadVideo', videoId: video.youtube_id, autoplay: false })
+    if (video.kind === 'playlist') {
+      this.sendCommand(studentId, {
+        type: 'loadPlaylist',
+        playlistId: video.playlist_id ?? video.youtube_id,
+        autoplay: false
+      })
+    } else {
+      this.sendCommand(studentId, { type: 'loadVideo', videoId: video.youtube_id, autoplay: false })
+    }
   }
 
   setAudioFocus(studentId: number | null): void {
@@ -407,23 +415,26 @@ class PlayerManager {
       .get<{ full_name: string; email: string }>(studentId)
     const a = db
       .prepare(
-        `SELECT v.youtube_id FROM assignments a
+        `SELECT v.youtube_id, v.kind, v.playlist_id FROM assignments a
            JOIN videos v ON v.id = a.video_id
           WHERE a.student_id = ? AND a.is_active = 1`
       )
-      .get<{ youtube_id: string }>(studentId)
+      .get<{ youtube_id: string; kind: string; playlist_id: string | null }>(studentId)
     const volRow = db
       .prepare("SELECT value FROM settings WHERE key = 'default_volume'")
       .get<{ value: string }>()
     const volume = Math.max(0, Math.min(100, Number(volRow?.value ?? 100)))
     const muted = this.audioFocusStudentId !== null && this.audioFocusStudentId !== studentId
-    const resumeSeconds = a?.youtube_id ? getResumeSeconds(studentId, a.youtube_id) : 0
+    const isPlaylist = a?.kind === 'playlist'
+    const videoId = isPlaylist ? null : (a?.youtube_id ?? null)
+    const resumeSeconds = videoId ? getResumeSeconds(studentId, videoId) : 0
 
     return {
       studentId,
       studentName: s?.full_name ?? 'Student',
       email: s?.email ?? '',
-      videoId: a?.youtube_id ?? null,
+      videoId,
+      playlistId: isPlaylist ? (a?.playlist_id ?? a?.youtube_id ?? null) : null,
       volume,
       muted,
       resumeSeconds

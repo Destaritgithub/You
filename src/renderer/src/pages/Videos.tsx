@@ -97,7 +97,8 @@ export default function Videos(): JSX.Element {
       <header>
         <h1 className="text-2xl font-semibold text-slate-800">Video library</h1>
         <p className="text-sm text-slate-500">
-          Paste any YouTube link, confirm the details, then assign it to students.
+          Paste a YouTube video link or a playlist link, confirm the details, then assign it to
+          students. A playlist plays all its videos in order.
         </p>
       </header>
 
@@ -106,13 +107,13 @@ export default function Videos(): JSX.Element {
         <div className="flex items-end gap-3">
           <div className="flex-1">
             <TextInput
-              label="YouTube link"
+              label="YouTube video or playlist link"
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value)
                 setPreview(null)
               }}
-              placeholder="https://www.youtube.com/watch?v=… or youtu.be/…"
+              placeholder="watch?v=… , youtu.be/… , or playlist?list=…"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && url.trim()) void validate()
               }}
@@ -134,8 +135,18 @@ export default function Videos(): JSX.Element {
               />
             )}
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium text-slate-800">
-                {preview.title ?? `YouTube video ${preview.youtube_id}`}
+              <div className="flex items-center gap-2">
+                <div className="truncate font-medium text-slate-800">
+                  {preview.title ??
+                    (preview.kind === 'playlist'
+                      ? 'YouTube playlist'
+                      : `YouTube video ${preview.youtube_id}`)}
+                </div>
+                {preview.kind === 'playlist' && (
+                  <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                    Playlist
+                  </span>
+                )}
               </div>
               {preview.author_name && (
                 <div className="text-xs text-slate-500">{preview.author_name}</div>
@@ -180,7 +191,14 @@ export default function Videos(): JSX.Element {
                         />
                       )}
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-slate-800">{v.title}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-medium text-slate-800">{v.title}</span>
+                          {v.kind === 'playlist' && (
+                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                              Playlist
+                            </span>
+                          )}
+                        </div>
                         <div className="font-mono text-xs text-slate-400">{v.youtube_id}</div>
                       </div>
                     </div>

@@ -145,6 +145,17 @@ const migrations: Migration[] = [
         "UPDATE students SET self_registered = 1 WHERE notes = 'Self-registered via Google'"
       )
     }
+  },
+  {
+    version: 5,
+    name: 'video-playlists',
+    up: (db) => {
+      // A videos row can now represent a whole YouTube playlist. 'video' keeps
+      // existing rows behaving exactly as before; 'playlist' rows store the
+      // playlist id in playlist_id (and in youtube_id for dedup convenience).
+      db.exec("ALTER TABLE videos ADD COLUMN kind TEXT NOT NULL DEFAULT 'video'")
+      db.exec('ALTER TABLE videos ADD COLUMN playlist_id TEXT')
+    }
   }
 ]
 

@@ -3,6 +3,9 @@
 // directly and reused by both the main process and the renderer.
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{11}$/
+// Playlist ids are longer and start with PL/UU/FL/OL/RD/LL etc. Be permissive
+// but reject obvious junk: letters, digits, _ and -, at least 12 chars.
+const PLAYLIST_PATTERN = /^[A-Za-z0-9_-]{12,64}$/
 
 const YT_HOSTS = new Set([
   'youtube.com',
@@ -62,6 +65,42 @@ export function parseYouTubeId(input: string | null | undefined): string | null 
   }
 
   return null
+}
+
+/** True if the string looks like a YouTube playlist id (PL…, UU…, etc.). */
+export function isValidPlaylistId(id: string | null | undefined): id is string {
+  return !!id && PLAYLIST_PATTERN.test(id)
+}
+
+/**
+ * Extract a playlist id from a link's `list=` parameter (or a bare playlist id).
+ * Returns null if none is present. Works for /playlist?list=… and for watch
+ * URLs that also carry a list param.
+ */
+export function parseYouTubePlaylistId(input: string | null | undefined): string | null {
+  if (!input) return null
+  const str = input.trim()
+  if (str === '') return null
+
+  if (isValidPlaylistId(str) && !ID_PATTERN.test(str)) return str
+
+  let url: URL
+  try {
+    url = new URL(str.includes('://') ? str : `https://${str}`)
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase()
+  if (host === 'youtu.be' || YT_HOSTS.has(host)) {
+    const list = url.searchParams.get('list')
+    return isValidPlaylistId(list) ? list : null
+  }
+  return null
+}
+
+/** Canonical playlist URL for a playlist id. */
+export function youtubePlaylistUrl(id: string): string {
+  return `https://www.youtube.com/playlist?list=${id}`
 }
 
 export type ThumbnailQuality = 'default' | 'mqdefault' | 'hqdefault' | 'sddefault' | 'maxresdefault'

@@ -95,6 +95,13 @@ function validateCommand(raw: unknown): PlayerCommand {
     case 'loadVideo': {
       return { type: 'loadVideo', videoId: reqString(raw.videoId, 'videoId', 20), autoplay: !!raw.autoplay }
     }
+    case 'loadPlaylist': {
+      return {
+        type: 'loadPlaylist',
+        playlistId: reqString(raw.playlistId, 'playlistId', 64),
+        autoplay: !!raw.autoplay
+      }
+    }
     default:
       throw new Error('Unknown command')
   }

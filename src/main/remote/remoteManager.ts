@@ -145,7 +145,7 @@ class RemoteManager {
       .prepare(
         `SELECT s.id, s.full_name, s.email, s.group_id, g.name AS group_name,
                 (SELECT v.youtube_id FROM assignments a JOIN videos v ON v.id = a.video_id
-                  WHERE a.student_id = s.id AND a.is_active = 1) AS youtube_id
+                  WHERE a.student_id = s.id AND a.is_active = 1 AND v.kind = 'video') AS youtube_id
            FROM students s LEFT JOIN groups g ON g.id = s.group_id
           WHERE s.is_active = 1`
       )
@@ -193,9 +193,12 @@ class RemoteManager {
   /** Change a remote student's video: update the local assignment, re-sync, load it. */
   async changeVideo(email: string, videoDbId: number): Promise<void> {
     const v = getDatabase()
-      .prepare('SELECT youtube_id FROM videos WHERE id = ?')
-      .get<{ youtube_id: string }>(videoDbId)
+      .prepare('SELECT youtube_id, kind FROM videos WHERE id = ?')
+      .get<{ youtube_id: string; kind: string }>(videoDbId)
     if (!v) throw new Error('Video not found')
+    if (v.kind === 'playlist') {
+      throw new Error('Playlists are not supported on remote phones yet — assign a single video.')
+    }
     const sid = this.studentIdFor(email)
     if (sid) assignVideo(videoDbId, { kind: 'students', studentIds: [sid] })
     await this.syncRoster()

@@ -1,5 +1,6 @@
 import { getDatabase } from '../db'
 import { getIntSetting, getBoolSetting } from '../services/settings'
+import { ensureVideoDbId } from '../services/videos'
 import {
   addInterval,
   parseRanges,
@@ -163,8 +164,10 @@ export function ingestStatus(status: PlayerStatus, source: WatchSource = 'local'
     return
   }
 
-  const videoDbId = videoDbIdFor(status.videoId)
-  if (videoDbId == null) return // unknown video (not in library) — skip
+  // Create a library row on the fly if needed (e.g. a video reached while a
+  // playlist plays) so its watch time still lands in Reports.
+  const videoDbId = ensureVideoDbId(status.videoId)
+  if (videoDbId == null) return // not a valid video id — skip
 
   const key = keyOf(status.studentId, status.videoId, source)
   let st = states.get(key)

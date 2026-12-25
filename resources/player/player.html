@@ -115,6 +115,17 @@
         } catch (e) {}
         return { volume: init ? init.volume : 100, muted: init ? init.muted : false }
       }
+      // The id of the video on screen now. For a playlist this changes as it
+      // advances; the admin tracker keys watch time off this.
+      function currentVideoId() {
+        try {
+          if (player && player.getVideoData) {
+            var d = player.getVideoData()
+            if (d && d.video_id) return d.video_id
+          }
+        } catch (e) {}
+        return init ? init.videoId : null
+      }
 
       function post() {
         var p = readPos(), v = readVol()
@@ -131,7 +142,7 @@
           window.cvc.postStatus({
             state: currentState, position: p.position, duration: p.duration,
             volume: v.volume, muted: v.muted,
-            videoId: init ? init.videoId : null, error: currentError
+            videoId: currentVideoId(), error: currentError
           })
         }
       }
@@ -147,6 +158,40 @@
       function hideOverlay() { el.overlay.classList.remove('show') }
 
       el.reload.onclick = function () { location.reload() }
+
+      // When set, the player is created as a playlist instead of a single video.
+      var pendingPlaylist = null
+
+      function createPlaylistPlayer(playlistId) {
+        hideOverlay()
+        pendingPlaylist = null
+        player = new YT.Player('ytplayer', {
+          width: '100%', height: '100%',
+          playerVars: {
+            autoplay: 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1, fs: 1,
+            listType: 'playlist', list: playlistId
+          },
+          events: {
+            onReady: function () {
+              try {
+                player.setVolume(init.volume)
+                if (init.muted) player.mute(); else player.unMute()
+              } catch (e) {}
+              setState('cued')
+            },
+            onStateChange: function (e) {
+              var map = { '-1': 'unstarted', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'cued' }
+              setState(map[String(e.data)] || 'ready')
+            },
+            onError: function (e) {
+              currentError = { code: e.data, message: ytErrorMessage(e.data) }
+              currentState = 'error'
+              showOverlay('⚠️', currentError.message, true)
+              post()
+            }
+          }
+        })
+      }
 
       function createPlayer(videoId) {
         hideOverlay()
@@ -185,10 +230,19 @@
           if (cmd.type === 'reload') { location.reload(); return }
           if (cmd.type === 'loadVideo') {
             currentError = null
-            if (init) init.videoId = cmd.videoId
+            if (init) { init.videoId = cmd.videoId; init.playlistId = null }
             if (!player) { createPlayer(cmd.videoId); if (cmd.autoplay) setTimeout(function(){ try{player.playVideo()}catch(e){} }, 300); return }
             if (cmd.autoplay) player.loadVideoById(cmd.videoId)
             else player.cueVideoById(cmd.videoId)
+            return
+          }
+          if (cmd.type === 'loadPlaylist') {
+            currentError = null
+            if (init) { init.videoId = null; init.playlistId = cmd.playlistId }
+            if (!player) { createPlaylistPlayer(cmd.playlistId); return }
+            var opts = { list: cmd.playlistId, listType: 'playlist', index: 0 }
+            if (cmd.autoplay) player.loadPlaylist(opts)
+            else player.cuePlaylist(opts)
             return
           }
           if (!player) return
@@ -214,11 +268,14 @@
           el.name.textContent = data.studentName || 'Student'
           el.email.textContent = data.email || ''
           setState('loading') // deterministic first status — proves the bridge
-          if (!data.videoId) {
+          if (!data.videoId && !data.playlistId) {
             setState('no-video')
             showOverlay('🎬', 'Waiting for the admin to assign a video…', false)
           } else if (apiReady) {
-            createPlayer(data.videoId)
+            if (data.playlistId) createPlaylistPlayer(data.playlistId)
+            else createPlayer(data.videoId)
+          } else if (data.playlistId) {
+            pendingPlaylist = data.playlistId
           }
           // else: onYouTubeIframeAPIReady will create it once the API loads
         })
@@ -227,7 +284,10 @@
       // The IFrame API calls this once loaded.
       window.onYouTubeIframeAPIReady = function () {
         apiReady = true
-        if (init && init.videoId && !player) createPlayer(init.videoId)
+        if (player) return
+        if (pendingPlaylist) createPlaylistPlayer(pendingPlaylist)
+        else if (init && init.playlistId) createPlaylistPlayer(init.playlistId)
+        else if (init && init.videoId) createPlayer(init.videoId)
       }
 
       // Position ticker: push live position while playing/buffering.

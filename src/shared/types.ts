@@ -23,9 +23,11 @@ export interface Video {
   id: number
   title: string
   youtube_url: string
-  youtube_id: string
+  youtube_id: string // a video id, or (for playlists) the playlist id
   duration_seconds: number | null
   thumbnail_url: string | null
+  kind: 'video' | 'playlist'
+  playlist_id: string | null // set when kind === 'playlist'
   created_at: string
 }
 
@@ -132,11 +134,12 @@ export interface GroupWithCount extends Group {
 
 /** Result of validating/resolving a pasted YouTube link. */
 export interface YouTubeResolveResult {
-  youtube_id: string
+  youtube_id: string // video id, or playlist id when kind === 'playlist'
   youtube_url: string
   title: string | null
   thumbnail_url: string | null
   author_name: string | null
+  kind: 'video' | 'playlist'
   // Whether metadata could be fetched (online + public). Embeddability is only
   // fully known once the player tries to load it (handled in Phase 3).
   metadataAvailable: boolean
@@ -208,6 +211,7 @@ export interface PlayerInit {
   studentName: string
   email: string
   videoId: string | null // YouTube id, or null when nothing is assigned
+  playlistId: string | null // set when a playlist is assigned (videoId is null)
   volume: number // 0-100
   muted: boolean
   resumeSeconds: number // where to resume (0 = from the start)
@@ -364,6 +368,7 @@ export interface BrowserInit {
   volume: number
   muted: boolean
   resumeSeconds: number
+  playlistId: string | null // set when a playlist is assigned (videoId is null)
   lowQuality: boolean // request the lowest video quality (bandwidth saver)
   heartbeatSeconds: number
 }
@@ -402,6 +407,7 @@ export type PlayerCommand =
   | { type: 'mute' }
   | { type: 'unmute' }
   | { type: 'loadVideo'; videoId: string; autoplay: boolean }
+  | { type: 'loadPlaylist'; playlistId: string; autoplay: boolean }
   | { type: 'reload' }
 
 /** Snapshot of the player window, shared with the admin UI and the chrome. */
