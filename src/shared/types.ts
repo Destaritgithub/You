@@ -424,7 +424,9 @@ export interface PlayerWindowState {
     email: string
     state: PlayerStateName
     videoId: string | null
+    hasChromeProfile: boolean // true when this student is mapped to a Chrome profile
   }>
+  chromeFound: boolean // whether Google Chrome was located on this PC
 }
 
 // The typed API exposed on window.api by the preload script.

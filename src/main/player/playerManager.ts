@@ -6,6 +6,8 @@ import { assignVideo } from '../services/assignments'
 import { ingestStatus, finalizeStudent, finalizeAll, getResumeSeconds } from './tracking'
 import { CH } from '../../shared/channels'
 import { gridLayout } from '../../shared/playerLayout'
+import { browserManager } from '../browser/browserManager'
+import { findChromePath, resolveProfileDir } from '../browser/chrome'
 import type {
   PlayerCommand,
   PlayerInit,
@@ -75,23 +77,46 @@ class PlayerManager {
       }
     })
 
-    // The shell asks main to change view mode / active tab / fullscreen / close.
-    ipcMain.handle(CH.SHELL_ACTION, (_event, payload: { action: string; [k: string]: unknown }) => {
-      switch (payload.action) {
-        case 'setViewMode':
-          this.setViewMode(payload.mode as ViewMode)
-          break
-        case 'setActive':
-          this.setActiveStudent(payload.studentId as number)
-          break
-        case 'toggleFullscreen':
-          this.toggleFullscreen()
-          break
-        case 'close':
-          this.closeWindow()
-          break
+    // The shell asks main to change view mode / active tab / fullscreen / close,
+    // or to open a student's video in their own Chrome profile.
+    ipcMain.handle(
+      CH.SHELL_ACTION,
+      (_event, payload: { action: string; [k: string]: unknown }): { ok: boolean; error?: string } | void => {
+        switch (payload.action) {
+          case 'setViewMode':
+            this.setViewMode(payload.mode as ViewMode)
+            break
+          case 'setActive':
+            this.setActiveStudent(payload.studentId as number)
+            break
+          case 'toggleFullscreen':
+            this.toggleFullscreen()
+            break
+          case 'close':
+            this.closeWindow()
+            break
+          case 'openInChrome':
+            try {
+              browserManager.launch(payload.studentId as number)
+              return { ok: true }
+            } catch (e) {
+              return { ok: false, error: (e as Error).message }
+            }
+          case 'openAllInChrome': {
+            const r = browserManager.launchActive()
+            return {
+              ok: r.launched > 0,
+              error:
+                r.launched > 0
+                  ? r.skipped > 0
+                    ? `Opened ${r.launched}, skipped ${r.skipped} (no Chrome profile mapped)`
+                    : undefined
+                  : 'No students could be opened — map Chrome profiles in Settings → Lab browsers.'
+            }
+          }
+        }
       }
-    })
+    )
   }
 
   setAdminWindow(win: BrowserWindow): void {
@@ -385,6 +410,7 @@ class PlayerManager {
       fullscreen: !!win && !win.isDestroyed() && win.isFullScreen(),
       audioFocusStudentId: this.audioFocusStudentId,
       warning: this.warning,
+      chromeFound: findChromePath() !== null,
       students: this.order.map((id) => {
         const e = this.entries.get(id)!
         return {
@@ -392,7 +418,8 @@ class PlayerManager {
           name: e.name,
           email: e.email,
           state: e.status.state,
-          videoId: e.status.videoId
+          videoId: e.status.videoId,
+          hasChromeProfile: resolveProfileDir(e.email) !== null
         }
       })
     }

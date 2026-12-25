@@ -20,7 +20,12 @@ const shell = {
     ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'setActive', studentId }),
   toggleFullscreen: (): Promise<void> =>
     ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'toggleFullscreen' }),
-  close: (): Promise<void> => ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'close' })
+  close: (): Promise<void> => ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'close' }),
+  // Open one student / every active student in their own Chrome profile.
+  openInChrome: (studentId: number): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'openInChrome', studentId }),
+  openAllInChrome: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke(CH.SHELL_ACTION, { action: 'openAllInChrome' })
 }
 
 if (process.contextIsolated) {

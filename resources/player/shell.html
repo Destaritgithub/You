@@ -26,6 +26,10 @@
       .tab { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px;
         background: #0f172a; border: 1px solid #1e293b; color: #cbd5e1; font-size: 12px; cursor: pointer; }
       .tab.active { background: #1e293b; border-color: #3375ff; color: #fff; }
+      .tab .chrome-btn { margin-left: 4px; padding: 1px 7px; border-radius: 5px; font-size: 11px;
+        border: 1px solid #334155; background: #0b1120; color: #93c5fd; cursor: pointer; }
+      .tab .chrome-btn:hover { background: #1b55f5; border-color: #1b55f5; color: #fff; }
+      .tab .chrome-btn[disabled] { opacity: .4; cursor: not-allowed; }
       .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex: none; }
       .dot.playing { background: #10b981; } .dot.paused { background: #f59e0b; }
       .dot.error { background: #ef4444; } .dot.buffering { background: #38bdf8; }
@@ -42,6 +46,7 @@
         <span class="spacer"></span>
         <button class="btn" id="mode-tabs">Tabs</button>
         <button class="btn" id="mode-grid">Grid</button>
+        <button class="btn" id="open-all" title="Open every student's video in their own Chrome profile">⧉ Open all in Chrome</button>
         <button class="btn" id="fs">Fullscreen</button>
         <button class="btn danger" id="close">Close</button>
       </div>
@@ -50,16 +55,39 @@
     <div id="hint">The video views are managed by the app and shown below this bar.</div>
 
     <script>
-      var state = { viewMode: 'tabs', activeStudentId: null, students: [] }
+      var state = { viewMode: 'tabs', activeStudentId: null, students: [], chromeFound: false }
 
       var chrome = document.getElementById('chrome')
       var tabsEl = document.getElementById('tabs')
       var countEl = document.getElementById('count')
       var btnTabs = document.getElementById('mode-tabs')
       var btnGrid = document.getElementById('mode-grid')
+      var btnOpenAll = document.getElementById('open-all')
+      var hintEl = document.getElementById('hint')
+
+      var defaultHint = 'The video views are managed by the app and shown below this bar.'
+      var hintTimer = null
+      function flash(msg) {
+        hintEl.textContent = msg
+        hintEl.style.color = '#93c5fd'
+        if (hintTimer) clearTimeout(hintTimer)
+        hintTimer = setTimeout(function () {
+          hintEl.textContent = defaultHint
+          hintEl.style.color = '#475569'
+        }, 4000)
+      }
 
       function reportHeight() {
         if (window.shell) window.shell.reportChromeHeight(chrome.offsetHeight)
+      }
+
+      function openInChrome(s) {
+        if (!window.shell) return
+        flash('Opening ' + s.name + ' in Chrome…')
+        window.shell.openInChrome(s.studentId).then(function (r) {
+          if (r && r.ok) flash('Opened ' + s.name + ' in their Chrome profile.')
+          else flash((r && r.error) || ('Could not open ' + s.name + ' in Chrome.'))
+        })
       }
 
       function render() {
@@ -79,15 +107,44 @@
             label.textContent = s.name
             tab.appendChild(dot); tab.appendChild(label)
             tab.onclick = function () { if (window.shell) window.shell.setActive(s.studentId) }
+
+            // Per-student: open this student's video in their own Chrome profile.
+            var chromeBtn = document.createElement('button')
+            chromeBtn.className = 'chrome-btn'
+            chromeBtn.textContent = '⧉ Chrome'
+            if (!state.chromeFound) {
+              chromeBtn.disabled = true
+              chromeBtn.title = 'Google Chrome was not found on this PC.'
+            } else if (!s.hasChromeProfile) {
+              chromeBtn.disabled = true
+              chromeBtn.title = 'No Chrome profile mapped for ' + s.email + ' (Settings → Lab browsers).'
+            } else {
+              chromeBtn.title = 'Open ' + s.name + ' in their own Chrome profile'
+            }
+            chromeBtn.onclick = function (ev) {
+              ev.stopPropagation()
+              if (!chromeBtn.disabled) openInChrome(s)
+            }
+            tab.appendChild(chromeBtn)
             tabsEl.appendChild(tab)
           })
         }
+        btnOpenAll.disabled = !state.chromeFound || !state.students.some(function (s) { return s.hasChromeProfile })
         // Chrome height changes between modes; report after layout settles.
         requestAnimationFrame(reportHeight)
       }
 
       btnTabs.onclick = function () { if (window.shell) window.shell.setViewMode('tabs') }
       btnGrid.onclick = function () { if (window.shell) window.shell.setViewMode('grid') }
+      btnOpenAll.onclick = function () {
+        if (!window.shell || btnOpenAll.disabled) return
+        flash('Opening all students in Chrome…')
+        window.shell.openAllInChrome().then(function (r) {
+          if (r && r.error) flash(r.error)
+          else if (r && r.ok) flash('Opened active students in their Chrome profiles.')
+          else flash('Could not open students in Chrome.')
+        })
+      }
       document.getElementById('fs').onclick = function () { if (window.shell) window.shell.toggleFullscreen() }
       document.getElementById('close').onclick = function () { if (window.shell) window.shell.close() }
 
