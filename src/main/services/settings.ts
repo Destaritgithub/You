@@ -69,6 +69,7 @@ const SETTING_RULES: Record<string, (v: unknown) => string> = {
   remote_admin_token: (v) => String(v ?? ''),
   // Lab browsers (Chrome per student)
   browser_low_quality: (v) => oneOf(String(v), ['0', '1']),
+  browser_open_mode: (v) => oneOf(String(v), ['managed', 'youtube']),
   browser_chrome_path: (v) => String(v ?? '').trim()
 }
 

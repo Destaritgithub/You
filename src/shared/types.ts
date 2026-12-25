@@ -386,6 +386,9 @@ export interface BrowserSessionView {
 export interface LabBrowserState {
   chromeFound: boolean // chrome.exe located on this machine
   lowQuality: boolean // the "force low quality" setting
+  // 'managed' = our player page (keeps control + tracking);
+  // 'youtube'  = open the real YouTube page (their account; no control/tracking)
+  openMode: 'managed' | 'youtube'
   students: BrowserSessionView[]
 }
 

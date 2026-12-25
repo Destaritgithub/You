@@ -312,9 +312,29 @@ export default function Settings(): JSX.Element {
           </span>
         </div>
 
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-slate-600">When I click “Open in Chrome”</span>
+          <div className="w-72">
+            <Select
+              value={map.browser_open_mode === 'youtube' ? 'youtube' : 'managed'}
+              onChange={(e) => save('browser_open_mode', e.target.value)}
+            >
+              <option value="managed">App player — keeps control + watch tracking</option>
+              <option value="youtube">Real YouTube page — their account, no control/tracking</option>
+            </Select>
+          </div>
+        </div>
+        {map.browser_open_mode === 'youtube' && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+            Direct YouTube mode: students watch the normal YouTube page signed into their own Google
+            account, but you cannot control playback and watch time is not recorded in Reports.
+          </p>
+        )}
+
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input
             type="checkbox"
+            disabled={map.browser_open_mode === 'youtube'}
             checked={map.browser_low_quality !== '0'}
             onChange={(e) => save('browser_low_quality', e.target.checked ? '1' : '0')}
           />

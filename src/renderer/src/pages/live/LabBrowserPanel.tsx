@@ -76,6 +76,14 @@ export default function LabBrowserPanel(): JSX.Element {
         </Button>
       </div>
 
+      {state.openMode === 'youtube' && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          Direct YouTube mode is on (Settings → Lab browsers): “Open in Chrome” loads the real
+          YouTube page in each student’s account. Playback control and watch-time tracking are off
+          while in this mode.
+        </div>
+      )}
+
       {!state.chromeFound && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
           Google Chrome was not found on this PC. Install Chrome, or set its path in Settings → Lab

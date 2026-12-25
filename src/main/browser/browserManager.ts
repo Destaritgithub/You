@@ -4,7 +4,7 @@ import type { BrowserWindow } from 'electron'
 import type { Request, Response } from 'express'
 import { getDatabase } from '../db'
 import { assignVideo } from '../services/assignments'
-import { getBoolSetting, getIntSetting, setSetting } from '../services/settings'
+import { getBoolSetting, getIntSetting, getSetting, setSetting } from '../services/settings'
 import { ingestStatus, finalizeStudent, getResumeSeconds } from '../player/tracking'
 import { logger } from '../logger'
 import { findChromePath, resolveProfileDir, profileLabel, readProfileMap } from './chrome'
@@ -59,6 +59,11 @@ class BrowserManager {
     return this.token
   }
 
+  /** How "Open in Chrome" behaves: our managed player, or the real YouTube page. */
+  private openMode(): 'managed' | 'youtube' {
+    return getSetting('browser_open_mode') === 'youtube' ? 'youtube' : 'managed'
+  }
+
   // --- launching Chrome --------------------------------------------------
 
   launch(studentId: number): void {
@@ -82,7 +87,26 @@ class BrowserManager {
       )
     }
 
-    const url = `${this.origin}/browser.html?sid=${studentId}&token=${this.token}`
+    // Two open modes (Settings → Lab browsers):
+    //  - 'managed'  : our player page, which keeps admin control + watch tracking
+    //  - 'youtube'  : the real YouTube page (their Google account), NO control/tracking
+    const mode = this.openMode()
+    let url: string
+    if (mode === 'youtube') {
+      const a = db
+        .prepare(
+          `SELECT v.youtube_id FROM assignments a
+             JOIN videos v ON v.id = a.video_id
+            WHERE a.student_id = ? AND a.is_active = 1`
+        )
+        .get<{ youtube_id: string }>(studentId)
+      if (!a?.youtube_id) {
+        throw new Error(`No video is assigned to ${s.email}. Assign a video first.`)
+      }
+      url = `https://www.youtube.com/watch?v=${a.youtube_id}`
+    } else {
+      url = `${this.origin}/browser.html?sid=${studentId}&token=${this.token}`
+    }
     const args = [`--profile-directory=${profileDir}`, '--new-window', url]
     try {
       const child = spawn(chrome, args, { detached: true, stdio: 'ignore' })
@@ -301,6 +325,7 @@ class BrowserManager {
     return {
       chromeFound: findChromePath() !== null,
       lowQuality: getBoolSetting('browser_low_quality', true),
+      openMode: this.openMode(),
       students
     }
   }
